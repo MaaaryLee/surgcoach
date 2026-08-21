@@ -891,8 +891,14 @@ def check_record(rec: dict) -> list[str]:
     # the fourth attempt succeeded" -- which names no action at all -- then counts as
     # anchored because it shares the word "several". A false negative is worse here
     # than the false positive that prompted the change.
-    m_label = re.search(r"trainee was (.+?)(?:\s+in this recording|[.?,;]|$)",
-                        question, re.IGNORECASE)
+    # Both word orders. A question can put the frame in declarative order ("the
+    # trainee was X") or invert it ("Was the trainee X without a mistake?"), and
+    # matching only the first meant an inverted question fell back to the hardcoded
+    # word list -- the exact silent degradation this extraction replaced.
+    m_label = re.search(
+        r"(?:trainee was|was the trainee)\s+(.+?)"
+        r"(?:\s+in this recording|\s+without a mistake|[.?,;]|$)",
+        question, re.IGNORECASE)
     if m_label:
         action_words = {w for w in re.findall(r"[A-Za-z']+", m_label.group(1))
                         if w.lower() not in OVERLAP_STOP

@@ -271,6 +271,20 @@ LOCATE_ASKS = (
     # imperative opening, wh closer
     "Look at every occasion where the trainee was {label}. Which of them, if any, "
     "went wrong?",
+    # Fronted prepositional phrase, elliptical tail. Reinstated verbatim at the PI's
+    # request -- he read this one and called it good, and the mentor deferred to that
+    # ("these standards are pretty subjective").
+    #
+    # It was dropped for three reasons, only one of which still stands. The centre-
+    # embedding concern applies to the sibling template it was removed alongside, not
+    # to this one, and the loose "any of them" antecedent belonged to that sibling too.
+    # What remains is "faulty": it is not the annotations' word -- they say "went
+    # wrong" and "went as intended" -- and while this template was in the bank, three
+    # of thirty-eight answers used it, including "all of them were faulty". Kept as he
+    # wrote it rather than quietly swapped to "went wrong", since he approved the
+    # sentence and the leak is a register question rather than a correctness one.
+    "Of the occasions in this recording where the trainee was {label}, were any "
+    "faulty, and which?",
 )
 
 

@@ -4,7 +4,7 @@
 #SBATCH --gres=gpu:4
 #SBATCH --cpus-per-task=8
 #SBATCH --mem=160G
-#SBATCH --time=24:00:00
+#SBATCH --time=48:00:00
 #SBATCH --output=event-qa-jigsaws-%j.out
 #SBATCH --error=event-qa-jigsaws-%j.err
 
