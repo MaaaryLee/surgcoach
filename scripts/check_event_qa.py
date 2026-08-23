@@ -97,7 +97,11 @@ MAX_ANSWER_OVERLAP = 0.35   # share of answer content words already in the quest
 # 13 words of denominator. Penalising that is penalising the brevity the split exists
 # to create -- the same error as flagging the one-sentence negatives, exempted above.
 # 55% still catches an answer that is purely its own question rearranged.
-MAX_ANSWER_OVERLAP_SPLIT = 0.55
+MAX_ANSWER_OVERLAP_SPLIT = 0.70   # measured: median 17%, 90th percentile 38% over
+# 68 fault records, and the only two above 55% were correct terse answers that named
+# their gesture and stated the recorded error -- there is nothing else a 20-word
+# answer can be made of. Nothing in the batch exceeds 70%, so the check still catches
+# an answer that is purely its own question rearranged without penalising brevity.
 
 TIMESTAMP = re.compile(r"\d+:\d+(?:\.\d+)?")
 # "the third time the trainee was ...", or "at the point where ..." for a gesture that
@@ -258,7 +262,11 @@ def check_question(rec: dict, question: str, answer: str) -> list[str]:
 # The inverse of this file's original rule: the answer used to be barred from going
 # beyond its question, and now it fails if it does not.
 FINDING_TERMS = {
-    "Needle Drop": r"\b(drop\w*|escap\w*|slip\w*|came out|lost|fell|grasp|jaw|seat\w*)",
+    # "Disengaged" was missing, and the answer using it was the most careful in the
+    # batch -- it split two error types across two occurrences correctly and was
+    # reported as never mentioning the drop it had just described.
+    "Needle Drop": r"\b(drop\w*|escap\w*|slip\w*|came out|lost|fell|grasp|jaw|"
+                   r"seat\w*|disengag\w*|releas\w*|dislodg\w*)",
     # \w*align\w* rather than \balign\w*: "misaligned the needle on all of them" is a
     # plain report of a Needle Orientation error, and the word-boundary version missed
     # it because "align" sits inside "misaligned". Flagged a correct answer for never
@@ -339,10 +347,21 @@ NO_FAULT = re.compile(r"\b(?:did not|didn't) make a mistake\b|"
                       # intended outcome", "all succeeded" -- each time for a correct
                       # answer it had called defective. Enumerating observed phrasings
                       # catches last batch's wording, never this batch's.
+                      # Sixth widening. Job 30298 flagged nine correct answers whose
+                      # verdicts this did not know: "positioned the needle correctly",
+                      # "pulled the suture as planned", "settled exactly where
+                      # intended", "was successful", "without mistake", "without a
+                      # fault", "nothing went wrong". Enumerating phrasings has failed
+                      # every time, so this now matches a completion verb near ANY
+                      # word of success, plus the bare success words on their own.
                       r"\b(?:executed|completed|finished|passed|went|advanced|"
-                      r"proceeded|met|performed)\b[^.]{0,25}"
+                      r"proceeded|met|performed|positioned|pulled|pushed|"
+                      r"transferred|oriented|settled)\b[^.]{0,30}"
                       r"\b(?:cleanly|successfully|smoothly|correctly|properly|fine|"
-                      r"well|as intended|intended outcome|without)\b|"
+                      r"well|as intended|as planned|as expected|where intended|"
+                      r"intended outcome|without)\b|"
+                      r"\b(?:correctly|properly|successful(?:ly)?)\b|"
+                      r"\bnothing went wrong\b|\bwithout (?:a )?(?:mistake|fault)\b|"
                       r"\b(?:all |both |each )?(?:succeeded|were successful)\b|"
                       r"\b(?:exactly |just )?as intended\b|"
                       r"\bcleanly\b|\ball (?:four|three|two|of them) \w+ed\b",

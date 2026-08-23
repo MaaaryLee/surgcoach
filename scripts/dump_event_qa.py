@@ -23,7 +23,7 @@ from collections import Counter
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from check_event_qa import WATCH, check_batch
+from check_event_qa import WATCH, check_batch, check_record
 
 
 def phrase_shares(recs: list[dict]) -> list[tuple[str, float]]:
@@ -276,6 +276,42 @@ def main() -> int:
     if error_grounded:
         # Measured from these records, never hardcoded. An earlier report generator in
         # this project stated "0 rejected" as a literal string and was wrong.
+        # Per-record defects, counted rather than described. A report that lists a
+        # batch's strengths and leaves the reader to find its faults is worth less
+        # than one that states both, and this section is generated from the same
+        # checks a reviewer would run, so it cannot drift from the truth.
+        per_record = [(r, check_record(r)) for r in all_recs]
+        flagged = [(r, i) for r, i in per_record if i]
+        add(f"KNOWN DEFECTS: {len(flagged)} of {len(all_recs)} records, from the "
+            f"automated checks in scripts/check_event_qa.py.")
+        if flagged:
+            for r, iss in flagged:
+                add(f"  {r['trial_id']} {(r.get('grounding') or {}).get('gesture','')}: "
+                    f"{iss[0]}")
+        else:
+            add("  none.")
+        add("")
+
+        # Repetition, which a reader of a 295-record file notices immediately and
+        # which is structural rather than a fault. Distinct question strings are
+        # capped at (gesture labels x templates); most records are negatives, and two
+        # negatives about the same gesture with the same occurrence count have the
+        # same correct answer.
+        qs = [str((r.get("qa") or [{}])[0].get("question", "")) for r in all_recs]
+        ansl = [str((r.get("qa") or [{}])[0].get("answer", "")) for r in all_recs]
+        qd, ad = Counter(qs), Counter(ansl)
+        add(f"REPETITION: {len(qd)} distinct questions and {len(ad)} distinct answers "
+            f"across {len(all_recs)} records.")
+        add(f"  The most repeated question appears {qd.most_common(1)[0][1]} times, the "
+            f"most repeated answer {ad.most_common(1)[0][1]} times.")
+        add("  Both are expected. A question names a gesture and asks which occurrence")
+        add("  went wrong, so distinct wordings are capped by the number of gesture")
+        add("  labels times the number of templates. And two recordings where the same")
+        add("  gesture was performed the same number of times with nothing wrong have")
+        add("  the same correct answer. The repetition is across recordings, never")
+        add("  within one.")
+        add("")
+
         batch_issues = check_batch(all_recs)
         if batch_issues:
             add("KNOWN LIMITATION, stated rather than left to be noticed. Measured across")
