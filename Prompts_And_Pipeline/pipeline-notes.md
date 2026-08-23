@@ -55,6 +55,48 @@ Drop examples with malformed JSON, missing fields, invalid labels, or unsupporte
 
 Use a separate evaluator model and a 0-2 rubric for each answer component.
 
+### Models in use
+
+| Role | Model | Where |
+| --- | --- | --- |
+| QA generation | `Qwen/Qwen3.6-35B-A3B` | `scripts/generate_event_qa.py`, ~69 GB, 4 A6000s |
+| Evaluation | `deepseek-ai/DeepSeek-V4-Flash` | `scripts/score_rubric.py`, 148.7 GB on disk / ~171 GB VRAM, 4 A6000s |
+
+They must not be the same model, and the reason is specific rather than general
+hygiene. Three of the four rubric domains have the ground truth in the prompt, so
+the judge is verifying and its identity barely matters. `rationale_score` does not:
+it asks whether an inferred cause is clinically plausible, with nothing to check
+against. Qwen judging Qwen would find its own reasoning plausible because it drew
+on the same priors to write it, and the resulting number would measure
+self-agreement while reading like evidence. `score_rubric.sbatch` therefore refuses
+to run when the judge matches the model recorded in the batch, unless
+`ALLOW_SELF_JUDGE=1` is passed deliberately.
+
+DeepSeek was chosen over Gemma on a practical point: Gemma is gated on
+HuggingFace and would need a licence acceptance and an `HF_TOKEN` on the cluster,
+where DeepSeek is ungated. Judge quality was not the deciding factor and a better
+ungated model should displace it.
+
+### The rubric changed; the table below is the older one
+
+The three-row table that follows is llm-rubric-v1.1, and it no longer matches what
+the pipeline produces. Two changes, both in `llm-rubric-v2.md`:
+
+- **Evidence span is now occurrence, not timestamp.** The v1.1 row awards 2 for
+  "correct timestamp supporting the answer". These questions deliberately contain
+  no timestamp -- handing one over deletes the localization half of the task -- so
+  answers locate a fault by which occurrence it was. Scored against v1.1 unchanged,
+  a correct batch loses a third of its weight for doing the right thing.
+- **A fourth domain, scope.** An answer now states only what the annotations
+  support, with any explanation in a separate `inferred_cause` field. Whether it
+  respects that boundary is invisible to the other three domains, and it is the one
+  failure the automated regex checks cannot catch either.
+
+Do not sum the domains. v1.1's "maximum score: 6" invites a single figure, and the
+domains are not commensurable: a low localization score is a defect in the record,
+while a low rationale score is a flag for human review. Report them separately,
+alongside how many records the judge abstained on.
+
 | Component | 2 | 1 | 0 |
 | --- | --- | --- | --- |
 | Controlled label / next step | Correct, concrete, and instructive | Partially correct or too broad | Incorrect or unsafe |
