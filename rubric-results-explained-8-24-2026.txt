@@ -1,0 +1,321 @@
+HOW TO READ THE RUBRIC RESULTS
+The 295-record JIGSAWS batch, scored with llm-rubric-v3
+A walkthrough of outputs/event_qa_30298/rubric_report_v3b.txt
+Prepared 24 August 2026
+
+Replaces the earlier version of this document, which described the same batch
+scored with llm-rubric-v2. Section 7 explains why there were three scoring runs
+and where the v2 figures went.
+
+
+WHAT WAS DONE, IN THREE SENTENCES
+=================================
+
+We generated 295 question-answer pairs about surgical errors in JIGSAWS, using
+Qwen. The model never saw any video -- it was given text annotations only, and
+asked which occurrence of a repeated action went wrong. A second, different
+model (Gemma) then scored all 295 answers against a four-part rubric, and this
+document explains what those scores mean and what they do not.
+
+The key design choice, because everything below depends on it: the question does
+not say which occurrence went wrong. The model has to work that out from the
+annotations it was given. That makes the answer checkable -- there is a right
+answer, and naming the wrong occurrence is measurably wrong, not merely
+displeasing.
+
+
+===============================================================================
+THE NUMBERS, IN ONE TABLE
+===============================================================================
+
+  domain                verifiable?   result
+  label_score           yes           2.00 over the 68 records that had a
+                                      finding to report, all at full marks
+                                      (and 227 of 227 with no finding
+                                      correctly reported as clean)
+  localization_score    yes           2.00 -- 295 of 295 at full marks
+  scope_score           yes           1.99 -- 293 at 2, 2 at 1, no 0s
+  rationale_score       NO            1.63 -- 43 at 2, 25 at 1, no 0s,
+                                      227 abstained
+
+  295 records scored, 0 unparseable.
+  Self-test gate: 6 of 6 -- four deliberately broken records caught, two
+  correct records left alone.
+
+Nothing in the batch scored 0 in any domain, which means nothing in it
+contradicts the annotations.
+
+
+===============================================================================
+1. THE HEADER: WHO GENERATED, WHO JUDGED
+===============================================================================
+
+  Records    295 scored
+  Generator  Qwen/Qwen3.6-35B-A3B
+  Judge      google/gemma-3-27b-it
+
+Two different models, enforced in code -- the job refuses to run if the judge is
+the model that wrote the answers.
+
+WHY IT MATTERS. Three of the four things we score can be checked against the
+annotation, which is in the judge's prompt. For those the judge is verifying, and
+which model verifies barely matters.
+
+The fourth cannot be checked against anything. It asks whether the explanation an
+answer gives is clinically plausible, and nothing in the annotations records why
+anything happened. A model judging its own output would find its own reasoning
+plausible, because it used the same priors to write it. The number would measure
+the model agreeing with itself while looking like evidence.
+
+
+===============================================================================
+2. THE FOUR DOMAINS: WHAT EACH ONE ASKS
+===============================================================================
+
+Each is scored 0, 1 or 2 per record. Reported separately, never added -- see
+section 6.
+
+label_score            "Did the answer report what the annotation records?"
+  VERIFIABLE. The recorded finding is in the judge's prompt, so this is a
+  comparison, not a judgement.
+  Result: 2.00 over the 68 records that had a finding. All at full marks.
+
+  This figure is reported twice, and the split matters. A record where nothing
+  went wrong scores 2 for correctly saying so -- right, but it tests nothing, and
+  227 of 295 records are that case. So the report separates them:
+
+    records WITH a finding to report:  68, all 2
+    records with none:                 227, all 2
+
+  The first line is the informative one. The second is a different and also
+  useful fact: the model never invented a finding where there was none.
+
+localization_score     "Did the answer name the right occurrence?"
+  VERIFIABLE. Which occurrence went wrong is in the judge's prompt.
+  Result: 2.00. All 295 at full marks.
+  This is the hardest part of the task and the reason the question withholds the
+  timestamp. An answer saying "the second of the four" is either right or wrong,
+  and there is no partial credit for sounding confident.
+
+scope_score            "Did the answer stay inside what the annotation says?"
+  VERIFIABLE. Whether a clause exceeds the annotation is checkable by reading.
+  Result: 1.99. 293 at 2, 2 at 1.
+  This exists because the failure mode is not saying something false, it is
+  saying something extra: a cause, a mechanism, a piece of advice, a compliment.
+  All plausible, none supported.
+
+rationale_score        "Is the explanation plausible AND specific?"
+  NOT VERIFIABLE. One model's opinion of another model's reasoning.
+  Result: 1.63 over the 68 records that carry an explanation. 43 at 2, 25 at 1.
+  Treat as a filter for the obviously weak, never as evidence of correctness.
+
+
+===============================================================================
+3. THE SELF-TEST: WHY 2.00 IS NOT AUTOMATICALLY SUSPICIOUS
+===============================================================================
+
+  CAUGHT  localization_score  scored 0  -- names a clean occurrence as faulty
+  CAUGHT  label_score         scored 0  -- reports an error never recorded
+  CAUGHT  rationale_score     scored 1  -- asserts a claim about the body
+  CAUGHT  scope_score         scored 1  -- puts advice into the answer
+  PASSED  scope_score         scored 2  -- the record exactly as generated
+  PASSED  scope_score         scored 2  -- a bare restatement of the finding
+  4/4 defects caught, 2/2 correct records left alone
+
+WHAT IT MEANS. Before scoring anything real the judge is handed six records: four
+copies of one record each broken in exactly one way, and two that are correct. It
+must fail the four and pass the two.
+
+WHY IT MATTERS. This is the honest answer to "two domains scored 2.00, is the
+judge just being agreeable?" A judge that gives everything 2 produces output
+identical to a genuinely clean batch, and the self-test is what distinguishes
+them. It is a hard gate: fail either half and the job stops without writing any
+scores. So the existence of a scores file is itself evidence the gate passed.
+
+THE SECOND HALF IS NEW, AND WAS ADDED BECAUSE THE FIRST HALF WAS NOT ENOUGH.
+Four broken records measure whether the judge can find a defect. They say nothing
+about whether it also flags correct records, and a judge doing both passes
+unchanged. That is exactly what happened -- see section 7.
+
+
+===============================================================================
+4. THE 227 ABSTENTIONS ON rationale_score: NOT MISSING DATA
+===============================================================================
+
+227 records had nothing for that domain to rate, and the judge returned null
+rather than inventing a number.
+
+The arithmetic confirms it instead of asking you to trust it: 227 + 68 = 295, and
+68 is exactly the number of records containing a recorded fault. A record where
+nothing went wrong has no explanation attached, so there is nothing to judge the
+plausibility of. If those two figures had disagreed, that would be the signal to
+investigate.
+
+Worth stating for a reason beyond bookkeeping: 227 of 295 records are cases where
+the correct answer is "nothing went wrong", and the model got every one right.
+That is only possible because the annotations score every occurrence rather than
+listing only the errors, and it is the direct test of whether the model invents a
+fault where there is none. A dataset built only from errors cannot run that test
+at all.
+
+
+===============================================================================
+5. THE 27 MARKED-DOWN SCORES, AND WHAT THEY SHOW
+===============================================================================
+
+27 domain scores across 295 records came in below full marks. None at 0. The
+rubric requires the judge to give one sentence of reason for every deduction, and
+those sentences are what make this section possible.
+
+TWO SCOPE DEDUCTIONS
+
+  Suturing_B002  "During all three passes, the needle was presented at an
+                 incorrect angle. Each transfer failed to maintain the required
+                 orientation for the step."
+                 judge: "goes slightly beyond the annotation by adding 'Each
+                 transfer failed to maintain the required orientation'"
+
+                 CORRECT. "Failed" and "required" are normative words the
+                 annotation does not use -- it records an angle, not a failure to
+                 meet a standard. This is exactly the over-reach the domain
+                 exists to catch, and it caught it.
+
+  Suturing_G001  "The second attempt to position the needle required several
+                 tries before succeeding."
+                 judge: "scope is slightly breached by adding 'hesitates' which
+                 is not recorded"
+
+                 WRONG, and instructively so. The word "hesitates" is not in that
+                 answer. It is in the separate inferred_cause field, which exists
+                 to hold explanation and is graded by rationale_score instead.
+                 The judge read across the field boundary. One false positive in
+                 295 records.
+
+TWENTY-FIVE RATIONALE DEDUCTIONS, ALL FOR THE SAME THING
+
+Every one is a variant of "plausible but generic":
+
+  "plausible but generic, applying to many needle orientation errors"
+  "plausible but generic, as many factors could lead to improper needle seating"
+  "plausible but generic, as incorrect needle orientation could stem from many
+   causes"
+
+And that is not the judge inventing a standard -- the rubric defines a score of 1
+as "plausible but generic, true of almost any error of that type". The judge is
+quoting its own criterion back. So the rubric is working as written, and the
+finding is about the generator rather than the scoring.
+
+WHAT IT MEANS IN PRACTICE. Roughly a third of the explanations our pipeline
+produces would fit any error in the dataset. Read together the pattern is
+obvious -- "That pattern points to...", "This is what happens when...", "The
+usual cause of this is..." -- followed by a mechanism that is true of needle
+handling in general.
+
+  WHAT TO DO: require the explanation field to be specific enough that it could
+  be wrong. A cause that fits everything explains nothing. This belongs in the
+  GENERATOR's prompt; the rubric is already catching it.
+
+
+===============================================================================
+6. WHAT THESE NUMBERS DO NOT TELL YOU
+===============================================================================
+
+DO NOT ADD THE DOMAINS TOGETHER. An older rubric offered a "maximum score: 6",
+which invites one headline figure. The domains are not commensurable. A low
+localization score is a defect in the record that we should fix. A low rationale
+score is a question to put to someone who operates. Averaging those produces a
+number that means nothing.
+
+A 2 ON rationale DOES NOT MEAN THE EXPLANATION IS CORRECT. It means it reads as
+plausible and specific to another language model. Nothing in the annotations
+records why anything happened. There are 68 explanations in this batch and no
+surgeon has read any of them. The scores put them in a sensible order to read;
+they do not substitute for reading them.
+
+THE AUTOMATED CHECKER FINDS DIFFERENT THINGS. A separate regex-based checker
+flags 3 records in this batch. The judge flags 27 scores across fewer. They
+barely overlap -- the checker caught an inference left inside an answer that the
+judge scored full marks on scope. Neither method subsumes the other, so both keep
+running.
+
+NOTHING HERE MEASURES WHETHER THE QUESTIONS ARE GOOD. The rubric scores answers
+against annotations. Whether the questions are worth asking, and whether a
+trainee would learn anything from the answers, is a separate judgement needing a
+human reader.
+
+
+===============================================================================
+7. WHY THERE WERE THREE SCORING RUNS
+===============================================================================
+
+Included because the middle one is the most useful thing that happened this week,
+and because the figures in the previous version of this document came from the
+first.
+
+  job 30489, llm-rubric-v2        scope 292/3, rationale 1.93
+  job 30512, llm-rubric-v3 draft  DISCARDED. scope 246/49, rationale 1.63
+  job 30521, llm-rubric-v3        the numbers above. scope 293/2, rationale 1.63
+
+v2 worked but could only ever grade JIGSAWS: it told the judge it was looking at
+a bench-top training task, and its label_score asked for an error TYPE, which the
+SAR-RARP50 error labels do not record. v3 generalises by moving every
+dataset-specific fact out of the rubric and into the per-record ground-truth
+block, so one rubric can grade any dataset.
+
+THE FIRST v3 DRAFT MADE THINGS WORSE BY A FACTOR OF SIXTEEN. It also tried to fix
+two false scope deductions in v2 -- the Suturing_G001 case above -- by adding a
+paragraph explaining that inferred_cause is outside scope_score's remit. Scope
+deductions went from 3 to 49, almost all of them the judge reading the recorded
+finding as a cause: "positioned the needle at an incorrect angle" and "the needle
+slipped from the jaws" ARE the Needle Orientation and Needle Drop annotations.
+
+Emphasising a distinction made the model over-apply it. The fix was to stop
+instructing and start labelling: the field is now marked in the record itself
+("inferred_cause -- graded by rationale_score ONLY") with nothing for the judge
+to over-apply, and the criteria went back to v2's wording. Deductions came out at
+2, better than v2's 3.
+
+AND THAT DRAFT PASSED THE SELF-TEST 4/4 WHILE ALL OF IT WAS HAPPENING. That is
+why the gate now includes correct records that must not be flagged. The old gate
+measured only whether the judge could find a defect; it could not detect a judge
+that flagged correct records too.
+
+A SEPARATE ATTEMPT THAT FAILED THREE TIMES. Three drafts asked the judge to
+return null on label_score for records with no fault, on the grounds that there
+was nothing to grade. It scored 2 every time. That is a defensible reading rather
+than disobedience -- the annotation records nothing, the answer reports nothing,
+and that is a correct match. So the rubric stopped asking and the report computes
+the split instead, which is where the two-line label_score figure in section 2
+comes from. Instruct where instruction works; compute where it does not.
+
+THE RUBRIC IS NOW FROZEN. The one known remaining defect is Suturing_G001 -- a
+single false positive worth 0.3% of one domain. Chasing it means another prompt
+edit and another two-hour run, and every prompt edit this week had a side effect
+that was not predicted. If these numbers go into a paper they should come from a
+rubric that stopped moving before they were generated.
+
+
+===============================================================================
+SUMMARY FOR SOMEONE WHO READS ONLY THIS
+===============================================================================
+
+  - 295 records scored by a different model from the one that wrote them.
+  - The judge proved it could fail four deliberately broken records AND leave two
+    correct ones alone, before scoring anything real.
+  - Every answer named the right occurrence. 295 of 295.
+  - Every answer reported the recorded finding. 68 of 68 where there was one.
+  - 227 records are cases where the correct answer is "nothing went wrong", and
+    the model got all of them right. That is the test a fault-only dataset
+    cannot run.
+  - Two answers out of 295 lost a scope point. One is a real over-reach; the
+    other is the judge's own error.
+  - 25 of the 68 explanations are too generic to be useful -- they would fit any
+    error in the dataset. That is a generator prompt fix, not a data problem.
+  - 68 explanations have never been read by a surgeon. That is the outstanding
+    work, and no automated score replaces it.
+
+  Files:
+    outputs/event_qa_30298/rubric_report_v3b.txt     these scores, in full
+    outputs/event_qa_30298/rubric_scores_v3b.jsonl   the raw per-record scores
+    outputs/event_qa_30298/event_qa_samples.txt      all 295 records as prose
+    Prompts_And_Pipeline/llm-rubric-v3.md            the rubric itself

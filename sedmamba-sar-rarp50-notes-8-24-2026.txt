@@ -1,0 +1,414 @@
+SEDMamba AND SAR-RARP50: WHAT THEY ARE AND HOW WE USE THEM
+Prepared 23 August 2026
+
+Everything under "MEASURED BY US" was computed from the files on the cluster by
+scripts/rarp_labels.py and scripts/rarp_questions.py. Everything under "FROM THE
+PAPERS" is claimed by the authors and we have not independently checked it.
+The distinction matters: the numbers we act on are the first kind.
+
+
+===============================================================================
+1. TWO DATASETS, JOINED BY FRAME INDEX
+===============================================================================
+
+Neither one alone can support the questions we generate. We need two things: what
+the surgeon was doing, and whether it went wrong. Each dataset supplies one.
+
+  SAR-RARP50   supplies WHAT WAS BEING DONE.
+               File: action_continuous.txt, one per video.
+               Format: start_frame, end_frame, action_id.
+               This is structurally the same as a JIGSAWS gesture transcription,
+               which is why our JIGSAWS pipeline transferred at all.
+
+  SEDMamba     supplies WHETHER IT WENT WRONG.
+               File: error_GT, one pickle per video.
+               Format: one binary label per sampled frame. 0 = normal, 1 = error.
+
+The join is by frame index. An action instance runs over a span of frames; the
+error labels say which frames inside that span were flagged.
+
+
+===============================================================================
+2. WHAT SAR-RARP50 IS
+===============================================================================
+
+FROM THE PAPERS (arXiv 2401.00496, the SAR-RARP50 challenge)
+
+Fifty video clips of the suturing of the vesico-urethral anastomosis during
+robot-assisted radical prostatectomy. Real operations on real patients, not a
+bench-top training pad -- this is the single most important difference from
+JIGSAWS and it changes what an answer is allowed to say.
+
+Eight operators of differing seniority: consultant, senior registrar, junior
+registrar. Not the novice/intermediate/expert labels JIGSAWS uses, and not
+scored -- there is no per-video skill grade or GRS equivalent.
+
+Video is 60 fps, re-encoded at constant frame rate. The dataset ships the action
+annotation in two forms: action_continuous.txt, which is span-based (start frame,
+end frame, class) and is what we read, and action_discrete.txt, a frame-by-frame
+label at 10 Hz. It also ships instrument segmentation masks at 1 Hz, which we do
+not use.
+
+Three different rates are in play -- 60 Hz video, 10 Hz actions, 5 Hz errors --
+so any claim about duration needs to say which one it rests on. Ours rests on the
+error sampling, measured in section 4.
+
+Eight action classes. VERIFIED against SAR-RARP50/README.md, section "Action
+Recognition dictionary", and note the trap: the README table is 1-INDEXED while
+action_continuous.txt is 0-INDEXED. The ids in the files run 0 to 7, so the table
+below is the README shifted down by one.
+
+Nothing in either dataset carries these strings -- the files hold integers. The
+mapping lives only in scripts/rarp_labels.py, and a wrong entry would name the
+wrong action in every question while leaving the frame alignment, the error
+verdicts and every automated check untouched. It was the one claim in the chain
+with no cross-check in the data, which is why it was worth verifying.
+
+Corroborated independently by the id distribution across all videos:
+
+  0: 201   1: 244   2: 580   3: 542   4: 526   5: 10   6: 37   7: 79
+
+Ids 2, 3 and 4 are near-identical, and under this mapping they are positioning,
+pushing and pulling -- the three steps every single stitch performs exactly once
+each. Near-equal counts are what the mapping predicts, and would be a strange
+coincidence under any permutation of it. Id 1, picking up the needle, at roughly
+half of 526 also fits: you do not re-grasp for every stitch.
+
+Eight action classes, 0-7:
+
+  0  other                                    EXCLUDED -- see section 5
+  1  picking up the needle
+  2  positioning the needle tip
+  3  pushing the needle through the tissue
+  4  pulling the needle out of the tissue
+  5  tying a knot                             EXCLUDED -- see section 5
+  6  cutting the suture
+  7  returning the needle
+
+The README calls class 7 "Returning/dropping the needle". We shorten it, because
+a question reading "the surgeon was returning/dropping the needle" is
+unanswerable. Those are not the same event, the labels do not distinguish them,
+and so an occurrence that was a DROP is described as a return. Worth knowing
+before anyone reads a class-7 answer literally.
+
+Worth noting how close these are to the JIGSAWS gesture vocabulary. "Pushing the
+needle through the tissue" is JIGSAWS gesture G3 word for word. That is why our
+question templates needed no rewriting beyond replacing "trainee" with "surgeon".
+
+
+===============================================================================
+3. WHAT SEDMamba IS
+===============================================================================
+
+FROM THE PAPERS
+
+SEDMamba is a method paper -- a model for detecting surgical errors efficiently
+in long videos, built on a structured state space (Mamba) architecture with a
+bottleneck mechanism and fine-to-coarse temporal fusion. The model is not what we
+use.
+
+What we use is the annotation the authors produced in order to train and evaluate
+it: frame-level error ground truth over SAR-RARP50. The authors state they marked
+the start and end of every error instance, which is the reason we treat the labels
+as intervals rather than as independent flagged frames (section 4).
+
+Licence: CC BY-NC-SA 4.0 -- and so is SAR-RARP50 itself, stated in its own
+README. This was first recorded as SEDMamba's licence alone, which understated
+the problem.
+
+  NonCommercial forecloses industry use of anything derived from either.
+  ShareAlike may make a QA dataset built on them inherit the same licence.
+
+  Because the constraint sits on the BASE dataset, not just the error
+  annotations, swapping to a different error source later -- CARES, for
+  instance -- would not escape it. Using SAR-RARP50 video or action labels at
+  all brings NC-SA with it.
+
+  Unresolved, and a decision for the PI rather than a technical question.
+  Flagged because it affects whether this dataset can be part of a published
+  benchmark.
+
+THE ONE PROPERTY THAT MAKES OUR QUESTIONS POSSIBLE
+
+The labels are EXHAUSTIVE. Every sampled frame carries a verdict, rather than the
+annotation being a list of errors with everything else unmarked.
+
+That distinction is the whole ballgame. If the annotation were a list of errors,
+"nothing went wrong here" would be indistinguishable from "nobody looked here",
+and a question whose correct answer is "nothing went wrong" would have no
+defensible ground truth. Because every frame is scored, a clean occurrence is a
+fact in the data, an answer naming the wrong occurrence is measurably wrong, and
+we can test whether the model invents faults that are not there.
+
+JIGSAWS has the same property via the UVA-DSA annotations. It is rare, and it is
+the reason these two datasets work together and most others would not.
+
+THE ONE PROPERTY THAT LIMITS WHAT WE CAN SAY
+
+The labels are BINARY. They record THAT an error occurred, never WHICH KIND.
+
+On JIGSAWS the annotation names a Needle Drop or a Needle Orientation error, and
+the answer reports it. Here there is no type, so an answer could only say "the
+second pass went wrong" and stop. Section 6 covers what we do about that.
+
+An answer that names a kind of error on this dataset has invented the most
+important word in the sentence. Rule 2 of Prompts_And_Pipeline/system-prompt-rarp.md
+exists for exactly this, and llm-rubric-v3.md now scores it 0 rather than treating
+it as an imprecision.
+
+
+===============================================================================
+4. HOW WE TURN FRAME LABELS INTO PER-OCCURRENCE VERDICTS
+===============================================================================
+
+The questions ask which OCCURRENCE of an action went wrong. The labels are per
+FRAME. Getting from one to the other involves a choice, and the choice changes
+the answer for 229 instances.
+
+SAMPLING RATE. MEASURED BY US, not assumed: the frame indices stored in each
+error file step by exactly 12, on 1,189 of 1,189 consecutive gaps in video_41.
+That is 5 Hz on 60 fps video, so each sample stands for 0.2 seconds and a run of
+fifteen consecutive flagged samples is about three seconds of real time.
+
+This was worth measuring because the README gives the ACTION annotation at 10 Hz,
+and it would have been natural for the error annotators to work at the same rate.
+Had it been 10 Hz, every duration in every answer would have been double the
+truth -- "about four seconds" where the annotation says two. It is not. The
+durations are correct.
+
+The files also store the frame index explicitly, as image_name, so the frame
+alignment never depended on assuming a rate. Only the duration text did.
+
+RECONSTRUCTION. We rebuild contiguous runs of flagged samples into intervals,
+rather than treating each flagged frame independently. This follows the authors'
+own description of what they annotated: the start and end of every error
+instance. We see that sampled, so a real error of any duration produces a run.
+
+OWNERSHIP. Each reconstructed interval is assigned to the ONE action instance
+holding most of it.
+
+  The naive alternative -- call an instance faulty if any frame inside it is
+  flagged -- double-counts every error that straddles a boundary. On video_41
+  that produced three instances called faulty on the strength of one sample in
+  several hundred: a single error beginning at the end of one action and
+  continuing into the next, charged to both neighbours.
+
+  MEASURED BY US: loose assignment calls 69% of instances faulty. Interval
+  ownership calls 56%. 229 instances differ between the two rules.
+
+  Interval ownership is what the JIGSAWS labels do by construction -- one
+  recorded error, one occurrence that owns it -- so this is the rule that keeps
+  the two datasets comparable.
+
+
+===============================================================================
+5. WHAT WE EXCLUDE, AND WHY
+===============================================================================
+
+MEASURED BY US, from 50 released videos:
+
+  51 videos usable          (44 before the split-part files were recovered)
+  2,041 action instances, 1,859 usable after excluding "other" and uncovered spans
+  0 alignment failures between the two sources
+  0 instances with no error-sample coverage, 0 with end before start
+
+  7 split error files were skipped, and 6 of them should not have been.
+    RESOLVED. The README states that videos 11, 15, 17 and 29 are split into two
+    parts, annotated video_xx_1 and video_xx_2. Each part is its own directory
+    with its own action_continuous.txt, and part two starts at frame 00000 while
+    part one ends at 14210 -- independent numbering. So video_11_1.pkl pairs with
+    the video_11_1 directory directly and needs no offset. The skip was written
+    on the belief that the indexing was unknowable; it is documented. Six videos
+    were dropped for nothing, and the parser now matches part files like any
+    other, guarded by a frame-range overlap check rather than a blanket refusal.
+
+  1 error file still unmatched: video_29, and it is a different shape. The error
+    file is unsplit (video_29.pkl) while the dataset splits the video into
+    video_29_1 and video_29_2, so one file covers two directories and which part
+    it describes -- or whether it is the concatenation -- is not established.
+    One video, checkable by comparing its frame range against each part's.
+
+  ACTION 0, "other". A catch-all for everything that is not one of the seven
+  named actions. "How did the other go" is not a question, and a span meaning
+  "none of the above" cannot carry a meaningful verdict.
+
+  ACTION 5, "tying a knot". Excluded by measurement, not taste: 8 instances
+  across all 51 videos, of which 7 are faults and 1 is clean. Re-measured after the
+  split-part recovery and unchanged -- the recovered videos contain no usable
+  instances of this class. The id distribution shows only 10 spans of it in the
+  entire dataset, so 8 usable is close to all there is: a genuinely rare action
+  here rather than an artefact of which videos we read. Expected for a
+  vesico-urethral anastomosis, which is a continuous suture -- knots occur at the
+  start and end, not per stitch. A category whose
+  negative case has a single example cannot support a question whose correct
+  answer is sometimes "nothing went wrong". Including it would mean a question
+  form that is right by construction whenever it appears.
+
+  RECORDS REFUSED FOR A CORRECTNESS REASON. 221 of 292 (video, action) pairs have
+  two or more occurrences, which is the minimum for a question -- a single
+  occurrence leaves nothing to localize. Of those 221, 183 survive and 38 are
+  refused.
+  The 36 dropped are ones where our ordinal vocabulary ("the first", "the
+  second", ... up to "the twelfth") cannot name every faulty occurrence. In an
+  earlier version those faults were silently omitted from the facts while still
+  being counted into a closing statement like "the other N went as intended" --
+  which asserted something false. The generator now refuses those records rather
+  than producing a wrong one. The cost is 36 records; the alternative was 36
+  records containing a false claim.
+
+
+===============================================================================
+6. WHAT WE DO ABOUT THE MISSING ERROR TYPE
+===============================================================================
+
+Because there is no type to report, the facts given to the generator instead
+carry what the intervals DO tell us:
+
+  - how many separate error episodes the occurrence contained
+  - roughly how long they lasted in total
+
+Both are derived from the annotation and checkable against it, unlike the error
+type, which is simply absent. An answer can then say "the third of the six went
+wrong, for about four seconds" rather than "the third went wrong" and stopping.
+
+MEASURED BY US on the 9-record sample (job 30486): every answer used these
+figures. So the mitigation works.
+
+But it does not fully compensate. Four of the nine answers never named the
+action at all -- "the third of the five attempts", "the action went wrong" --
+where the same check fails 2 of 295 on JIGSAWS. With no error type available the
+answer has only position and duration left, and it collapses toward a bare index.
+That is a prompt fix, and it is outstanding.
+
+THE PROPER FIX WOULD BE TYPED LABELS. The CARES / MERP authors describe six error
+categories applied to a re-annotation of SAR-RARP50: Multiple Attempts, Out of
+View, Needle Handling, Tissue Handling, Suture Handling, Instrument Control. The
+first two match the UVA-DSA taxonomy exactly, so typed labels would make the two
+datasets directly comparable and would remove this whole limitation. An email
+asking whether those annotations are released has been drafted and not sent.
+
+
+===============================================================================
+7. THE STRUCTURAL PROBLEM: THE BASE RATE
+===============================================================================
+
+This is the finding that should decide what we do next, and it is not a bug in
+anything -- it is a property of the data.
+
+MEASURED BY US:
+
+  183 records over 51 videos
+  168 contain a recorded error
+   15 are clean            -- 8% negatives
+
+  (153 / 44 / 142 / 11 / 7% before the split-part recovery. Seven more videos
+   added thirty records and moved the balance by one point. The problem below is
+   structural and recovering data does not touch it.)
+
+Compare JIGSAWS, where 227 of 295 records are clean (77% negatives).
+
+WHY. Two numbers compound:
+
+  per-instance error rate     SAR-RARP50 0.56      JIGSAWS ~0.20
+  occurrences per record      SAR-RARP50 10-16     JIGSAWS 2-7
+
+A record is a negative only if EVERY occurrence is clean, which happens with
+probability (1-p)^n. At p=0.56 and n=11 that is about 0.001. All-clean records
+are almost impossible here, and no amount of prompt work changes that.
+
+WHAT IT LOOKS LIKE IN PRACTICE. video_25, six faults across seven occurrences:
+
+  "During the first, second, third, fourth, fifth, and seventh attempts, the
+   surgeon made mistakes lasting under a second, approximately three seconds
+   across two episodes, about one second, roughly three seconds across three
+   episodes, under a second, and about five seconds respectively."
+
+Two parallel six-item lists joined by "respectively". An enumeration, not an
+assessment. At 8% negatives across 183 records, there will be a lot of this.
+
+A TRAP TO AVOID. A sampled batch is BETTER balanced than the full set, because
+the sampler takes every clean record it can find. At LIMIT=40 you get 13 clean
+and 27 fault -- 33% negatives, against the population's 8%. So a 40-record stage
+will look healthy and will NOT show this problem. Do not read a sample's balance
+as the population's.
+
+
+===============================================================================
+8. TWO QUESTION FORMS THAT FIT THIS DATA BETTER
+===============================================================================
+
+Both are fully verifiable against the reconstructed intervals.
+
+POLARITY FLIP
+
+  "The surgeon pushed the needle through the tissue eleven times in this
+   recording. Which of those went cleanly, and which ran into trouble?"
+
+  The high error rate that starves the current form is exactly what makes this
+  one work. At p = 0.56 and n = 11:
+
+    P(no faulty occurrence) = 0.44^11 = about 0.001
+    P(no clean occurrence)  = 0.56^11 = about 0.001
+
+  Symmetric. So nearly EVERY record has both clean and faulty occurrences, and
+  the answer is a partition with both classes populated. Same localization
+  demand as now, and it reads like an assessment rather than a yes/no.
+
+ARGMAX
+
+  "Of the eleven times the surgeon pushed the needle through the tissue, which
+   gave them the most trouble?"
+
+  Answered by the instance owning the most error samples. Needs no clean
+  occurrence at all, so the base rate is irrelevant. This one is impossible on
+  JIGSAWS at this granularity -- the duration information does not exist there.
+
+DECISION WANTED before running all 183.
+
+
+===============================================================================
+9. WHERE THINGS ARE
+===============================================================================
+
+  Data (cluster)   /mnt/sun/shared/datasets/surgical_skill/SAR-RARP50
+                     54 directories for 50 operations -- 11, 15, 17 and 29 are
+                     split in two. README.md holds the action dictionary.
+                   /mnt/sun/shared/datasets/surgical_skill/SEDMamba_Error/data
+                     52 .pkl files under test_emb_DINOv2/ and train_emb_DINOv2/.
+                     One feature extractor split train/test, so no video appears
+                     twice. Each file holds three keys: feature (DINOv2
+                     embeddings, unused), error_GT and image_name. We read the
+                     last two.
+
+  Parser           scripts/rarp_labels.py
+                     --summary            per-video and per-action counts
+                     --check-alignment    verifies the frame-index join
+                     --compare-thresholds loose vs interval ownership
+
+  Questions        scripts/rarp_questions.py
+                     --questions-only     print without loading a model
+                     --limit N            sample across videos and fault/clean
+
+  Job script       scripts/run_rarp_qa.sbatch
+                     LIMIT=9 sbatch scripts/run_rarp_qa.sbatch
+
+  Prompt           Prompts_And_Pipeline/system-prompt-rarp.md
+
+  First output     outputs/rarp_qa_30486/  (9 records, job 30486)
+                     event_qa_samples.txt is the readable version
+
+
+===============================================================================
+SUMMARY IN SIX LINES
+===============================================================================
+
+  - SAR-RARP50 says what the surgeon was doing; SEDMamba says whether it went
+    wrong. Joined by frame index, 0 alignment failures across 51 videos.
+  - The labels are exhaustive, which is what lets a correct answer be "nothing
+    went wrong". Rare and valuable.
+  - The labels are binary, which is what stops an answer naming what went wrong.
+    We substitute episode count and duration; typed labels would be better.
+  - Roughly half of all action instances contain an error, against ~20% on
+    JIGSAWS, so only 8% of records are all-clean. The form does not suit that.
+  - A sampled batch hides this. Do not judge the form from a 40-record run.
+  - The licence is CC BY-NC-SA 4.0 and the ShareAlike implications are unresolved.
