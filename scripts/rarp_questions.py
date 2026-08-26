@@ -49,11 +49,19 @@ from rarp_labels import (ACTIONS, ERROR_ROOT_CANDIDATES, EXCLUDED_ACTIONS,
 # on the record.
 SECONDS_PER_SAMPLE = 0.2
 
-# "Tying a knot" is excluded, and by measurement rather than taste: 8 instances across
-# 44 videos, of which 7 are faults and 1 is clean. A category whose negative case has
-# a single example cannot support a question whose correct answer is sometimes "nothing
-# went wrong", and shipping it would mean a question form that is right by construction
+# "Tying a knot" is excluded, and by measurement rather than taste: 8 instances, of
+# which 7 are faults and 1 is clean. A category whose negative case has a single
+# example cannot support a question whose correct answer is sometimes "nothing went
+# wrong", and shipping it would mean a question form that is right by construction
 # whenever it appears.
+#
+# Re-measured after the six split-part error files were recovered and the video set
+# grew from 44 to 51: still 8 instances, still 7 fault and 1 clean. The recovered
+# videos contain no usable instances of this class. The action id distribution shows
+# only 10 spans of it in the entire dataset, so 8 usable is close to all there is --
+# this is a genuinely rare action here, not an artefact of which videos we read. For a
+# vesico-urethral anastomosis that is expected: it is a continuous suture, so knots
+# happen at the start and end rather than per stitch.
 DEGENERATE_ACTIONS = (5,)
 
 # The same seven templates as JIGSAWS, with "trainee" replaced by "surgeon". They

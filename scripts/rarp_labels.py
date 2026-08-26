@@ -30,9 +30,28 @@ from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Any
 
-# From the SAR-RARP50 challenge paper (arXiv 2401.00496). Names rather than integers
-# because the question templates interpolate them directly, and "the trainee was 3"
-# is not a question.
+# From SAR-RARP50/README.md, section "Action Recognition dictionary". Names rather
+# than integers because the question templates interpolate them directly, and "the
+# trainee was 3" is not a question.
+#
+# MIND THE OFF-BY-ONE. The README table is 1-indexed (1 = Other, 2 = Picking-up the
+# needle) and action_continuous.txt is 0-indexed -- the ids in the files run 0 to 7.
+# The table below is the README shifted down by one, which is correct, and it is the
+# obvious thing to get wrong when someone re-derives this. Verified two ways: against
+# the README, and against the id distribution, where 2, 3 and 4 occur 580, 542 and 526
+# times. Those are positioning, pushing and pulling -- the three steps every stitch
+# performs exactly once each -- so near-equal counts are what the mapping predicts and
+# would be a strange coincidence under any permutation of it.
+#
+# Nothing in either dataset carries these strings. The mapping lives only here, and a
+# wrong entry would name the wrong action in every question while leaving the frame
+# alignment, the error verdicts and every automated check untouched. It is the one
+# claim in the chain with no cross-check in the data.
+#
+# Class 7 is "Returning/dropping the needle" in the README, shortened here because a
+# question reading "the surgeon was returning/dropping the needle" is unanswerable.
+# The two are not the same event and the labels do not distinguish them, so an
+# occurrence that was a drop is described as a return.
 #
 # Note how close these are to the JIGSAWS gestures -- "pushing the needle through the
 # tissue" is G3 word for word. The templates need no rewording, only a different
@@ -53,6 +72,14 @@ ACTIONS = {
 # above" cannot carry a meaningful verdict, so it is excluded the way Out of View is
 # excluded from the JIGSAWS labels -- by decision, not omission.
 EXCLUDED_ACTIONS = (0,)
+
+# How much of the shorter of the two frame ranges -- the action transcription's and the
+# error file's -- must be shared before the pair is trusted. A correctly matched pair
+# overlaps almost completely; video_41's samples run 0 to 14268 against actions over
+# the same stretch. Anything far below 1.0 means the two files describe different
+# stretches of video, and including such a pair produces errors attached to the wrong
+# moment while every per-instance coverage check still passes.
+SPAN_OVERLAP_MIN = 0.9
 
 RARP_ROOT_CANDIDATES = (
     "/mnt/sun/shared/datasets/surgical_skill/SAR-RARP50",
@@ -190,20 +217,30 @@ def instances_for_video(video_dir: Path, pkl: Path) -> list[dict[str, Any]]:
 def load_all(rarp_root: Path, error_root: Path) -> list[dict[str, Any]]:
     """Every instance across every video that has both sources.
 
-    Some error files are split -- video_11_1.pkl and video_11_2.pkl against a single
-    video_11 directory. Those are reported and skipped rather than guessed at: it is
-    not knowable from the file alone whether the second part's frame indices continue
-    from the first or restart, and guessing wrong would attach errors to the wrong
-    moment, which is the one failure that produces a batch looking entirely healthy
-    and wrong throughout.
+    Four operations are split into two parts. SAR-RARP50/README.md: "Videos 11, 15, 17
+    and 29, are split into two parts and annotated as video_xx_1 and video_xx_2."
+
+    These were skipped at first, on the grounds that it was not knowable whether part
+    two's frame indices continued from part one or restarted -- and guessing wrong
+    attaches errors to the wrong moment, the one failure that yields a batch looking
+    healthy and wrong throughout. It IS knowable: each part is its own directory with
+    its own action_continuous.txt, and part two starts at frame 00000 while part one
+    ends at 14210. Independent numbering, so video_11_1.pkl pairs with the video_11_1
+    directory and needs no offset. The skip cost six videos for nothing.
+
+    So part files are matched like any other, by directory name, and the guard against
+    the failure above is now a measurement rather than a refusal: SPAN_OVERLAP_MIN
+    below rejects any pairing whose frame ranges do not substantially coincide.
+
+    video_29 remains unmatched and is a different shape: the error file is unsplit
+    (video_29.pkl) while the dataset splits the video, so one file covers two
+    directories and which part -- or whether it is the concatenation -- is not
+    established. One video, left out until someone checks.
     """
     pkls = sorted(error_root.rglob("*.pkl"))
-    rows, split, missing = [], [], []
+    rows, suspect, missing = [], [], []
     for p in pkls:
         stem = p.stem
-        if stem.count("_") > 1:            # video_11_1 -> a part file
-            split.append(p.name)
-            continue
         # The two sources disagree on zero-padding: error files are video_1.pkl
         # through video_9.pkl while the video directories are video_01 to video_09.
         # Matching on the literal stem silently dropped ten videos and reported them
@@ -217,11 +254,26 @@ def load_all(rarp_root: Path, error_root: Path) -> list[dict[str, Any]]:
         if vd is None:
             missing.append(stem)
             continue
+        # Do the two sources describe the same stretch of video? `covered` catches a
+        # gross mismatch per instance, but an offset of a few hundred frames leaves
+        # every instance covered and every verdict wrong, which is exactly the failure
+        # the old blanket skip was avoiding. Compare the ranges before trusting a pair.
+        segs = read_action_segments(vd)
+        samples = read_error_samples(p)
+        if segs and samples:
+            a0, a1 = min(s for s, _e, _a in segs), max(e for _s, e, _a in segs)
+            f0, f1 = min(samples), max(samples)
+            overlap = min(a1, f1) - max(a0, f0)
+            span = min(a1 - a0, f1 - f0)
+            if span <= 0 or overlap / span < SPAN_OVERLAP_MIN:
+                suspect.append(f"{p.name} (actions {a0}-{a1}, samples {f0}-{f1})")
+                continue
         rows += instances_for_video(vd, p)
-    if split:
-        print(f"  !! {len(split)} split error files skipped (frame indexing unknown): "
-              f"{', '.join(sorted(split)[:6])}"
-              + (" ..." if len(split) > 6 else ""), file=sys.stderr)
+    if suspect:
+        print(f"  !! {len(suspect)} error files skipped -- frame ranges do not match "
+              f"the video's actions:\n     "
+              + "\n     ".join(sorted(suspect)[:6])
+              + (" ..." if len(suspect) > 6 else ""), file=sys.stderr)
     if missing:
         print(f"  !! {len(missing)} error files with no matching video directory: "
               f"{', '.join(sorted(missing)[:6])}", file=sys.stderr)
