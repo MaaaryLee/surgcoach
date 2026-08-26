@@ -133,7 +133,7 @@ ASPECTS = ("needle handling", "suture handling", "technique", "instrument handli
 # diversity work asks for eight to twenty of them -- is exempt too. Deliberately
 # narrow: it matches asking whether a mistake was made and which, and nothing else.
 SANCTIONED_LEADING = re.compile(
-    r"\b(?:did|do|does)\s+(?:they|the trainee)\s+(?:make|commit)\b[^.?]*\?"
+    r"\b(?:did|do|does)\s+(?:they|the trainee|the surgeon)\s+(?:make|commit)\b[^.?]*\?"
     r"(?:\s*if\s+so,?\s*which\s*\??)?|"
     r"\bif\s+so,?\s*which\b\s*\??|"
     r"\b(?:was|were)\s+(?:a|any)\s+mistakes?\s+made\b[^.?]*\?|"
@@ -142,11 +142,11 @@ SANCTIONED_LEADING = re.compile(
 )
 
 LEADING = re.compile(
-    r"\bdid (?:they|the trainee|he|she)\b|\bwas there any(?:thing)?\b|"
+    r"\bdid (?:they|the trainee|the surgeon|he|she)\b|\bwas there any(?:thing)?\b|"
     r"\bwere there any\b|\bany (?:mistakes?|errors?|problems?|faults?)\b|"
     r"\bone or more\b|\bif so,?\s*which\b|\bwhat went wrong\b|"
     r"\bwhich (?:one|ones|of those|of them) (?:went wrong|failed)\b|"
-    r"\bdid (?:they|the trainee) (?:make|commit|drop|fail)\b",
+    r"\bdid (?:they|the trainee|the surgeon) (?:make|commit|drop|fail)\b",
     re.IGNORECASE,
 )
 
@@ -386,7 +386,7 @@ MOVEMENT = (r"alignment|force|execution|control|technique|tension|pacing|timing|
             r"handling|sequence|rhythm|movement|grasp|traverse|advance")
 UNEARNED_PRAISE = re.compile(
     r"\btypically follows from\b|\bthis is what happens when\b|\bfollows from\b|"
-    r"\bbecause (?:you|they|the trainee)\b|\bthanks to\b|\bresult of\b|\breflects\b|"
+    r"\bbecause (?:you|they|the trainee|the surgeon)\b|\bthanks to\b|\bresult of\b|\breflects\b|"
     r"\bpoints to\b|\bindicat\w+\b|\bdemonstrat\w+\b|"
     rf"\b(?:{QUALITY})\s+(?:{MOVEMENT})\b",
     re.IGNORECASE)
@@ -395,7 +395,7 @@ UNEARNED_PRAISE = re.compile(
 # advice on a clean span was the one this check missed.
 KEEP_DOING = re.compile(
     r"\b(?:preserve|maintain|keep|continue|sustain)\b[^.]{0,40}\b"
-    r"(?:that|this|it|throughout|going)\b|\b(?:you|they|the trainee) should\b|"
+    r"(?:that|this|it|throughout|going)\b|\b(?:you|they|the trainee|the surgeon) should\b|"
     r"\b(?:preservation|maintenance|continuation)\b|"
     r"\b(?:warrants?|worth|merits?)\s+\w+ing\b",
     re.IGNORECASE)
@@ -591,12 +591,26 @@ FIRST_N = re.compile(r"\b(?:the )?first\s+(two|three|four|five|six|seven|eight)\
                      re.IGNORECASE)
 
 
+# "second" is both the ordinal for occurrence 2 and a unit of time, and which one is
+# meant decides whether an answer is correct. The SAR-RARP50 facts give each error a
+# duration because the labels carry no error type, so "the third lasting under a second
+# and the fourth lasting about a second" -- naming occurrences 3 and 4 -- was read as
+# naming 2 as well, and check_scope then reported a clean occurrence as claimed faulty.
+# The unit reading always carries an article or a count ("a second", "two seconds", and
+# the plural is always a unit); the ordinal reading carries "the" or nothing. Blank the
+# unit before scanning for ordinals rather than trying to exclude it inside that scan.
+TIME_UNIT = re.compile(
+    r"\b(?:a|an|one|two|three|four|five|six|seven|eight|nine|ten|\d+)\s+seconds?\b"
+    r"|\bseconds\b",
+    re.IGNORECASE)
+
+
 def occurrences_named(answer: str) -> set[int]:
     """Which occurrence indices an answer refers to."""
     named: set[int] = set()
     for m in FIRST_N.finditer(answer):
         named |= set(range(1, COUNT_WORD[m.group(1).lower()] + 1))
-    text = FIRST_N.sub(" ", answer)
+    text = TIME_UNIT.sub(" ", FIRST_N.sub(" ", answer))
     for w in re.findall(r"\b(" + "|".join(ORDINAL_TO_INDEX) + r")\b", text, re.I):
         named.add(ORDINAL_TO_INDEX[w.lower()])
     for m in re.finditer(r"\b(?:occurrences?|attempts?|passes|transfers?|instances?|"
@@ -915,7 +929,7 @@ def check_record(rec: dict) -> list[str]:
     # matching only the first meant an inverted question fell back to the hardcoded
     # word list -- the exact silent degradation this extraction replaced.
     m_label = re.search(
-        r"(?:trainee was|was the trainee)\s+(.+?)"
+        r"(?:(?:trainee|surgeon) was|was the (?:trainee|surgeon))\s+(.+?)"
         r"(?:\s+in this recording|\s+without a mistake|[.?,;]|$)",
         question, re.IGNORECASE)
     if m_label:
