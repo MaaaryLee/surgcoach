@@ -60,7 +60,21 @@ Use a separate evaluator model and a 0-2 rubric for each answer component.
 | Role | Model | Where |
 | --- | --- | --- |
 | QA generation | `Qwen/Qwen3.6-35B-A3B` | `scripts/generate_event_qa.py`, ~69 GB, 4 A6000s |
-| Evaluation | `deepseek-ai/DeepSeek-V4-Flash` | `scripts/score_rubric.py`, 148.7 GB on disk / ~171 GB VRAM, 4 A6000s |
+| Evaluation | `google/gemma-3-27b-it` | `scripts/score_rubric.py`, ~54 GB bf16, 2 A6000s |
+
+DeepSeek-V4-Flash was chosen first and does not run on this hardware. It ships FP8,
+FP8 needs compute capability >= 8.9, and an A6000 is 8.6 -- so transformers
+dequantizes to bf16, turning 148.7 GB into roughly 296 GB against the 192 GB that 4
+A6000s provide. Job 30458 surfaced this as `module 'torch' has no attribute
+'float8_e8m0fnu'`, which looks like a dependency problem and is not one: a newer
+torch reaches the capacity wall one step later. Recorded here because the symptom
+points somewhere other than the cause.
+
+Gemma is gated on HuggingFace, so it needs a licence acceptance and an `HF_TOKEN` on
+the cluster. That was the reason it was passed over originally, and it was the wrong
+call -- the hurdle is five minutes and the alternative was unusable. A secondary
+benefit decided the GPU count: 27B in bf16 fits on 2 A6000s, and a 2-GPU job
+schedules on a node's leftovers where a 4-GPU job waits for most of a node.
 
 They must not be the same model, and the reason is specific rather than general
 hygiene. Three of the four rubric domains have the ground truth in the prompt, so
@@ -72,15 +86,20 @@ self-agreement while reading like evidence. `score_rubric.sbatch` therefore refu
 to run when the judge matches the model recorded in the batch, unless
 `ALLOW_SELF_JUDGE=1` is passed deliberately.
 
-DeepSeek was chosen over Gemma on a practical point: Gemma is gated on
-HuggingFace and would need a licence acceptance and an `HF_TOKEN` on the cluster,
-where DeepSeek is ungated. Judge quality was not the deciding factor and a better
-ungated model should displace it.
+Judge quality was not what decided this, and a better model should displace Gemma
+when one is available. What it must keep is the property above -- a judge that did
+not write the answers -- and the two practical constraints that eliminated the first
+choice: it has to fit in bf16 on the GPUs this cluster actually has, and it has to be
+loadable by the installed transformers and torch.
 
 ### The rubric changed; the table below is the older one
 
 The three-row table that follows is llm-rubric-v1.1, and it no longer matches what
-the pipeline produces. Two changes, both in `llm-rubric-v2.md`:
+the pipeline produces. Two changes, made in `llm-rubric-v2.md` and carried into
+`llm-rubric-v3.md`, which is now the live rubric -- v3 generalises the same four
+domains across datasets by moving every dataset-specific fact into the per-record
+ground-truth block. See its own header for what it changed and for the first v3
+draft that had to be discarded:
 
 - **Evidence span is now occurrence, not timestamp.** The v1.1 row awards 2 for
   "correct timestamp supporting the answer". These questions deliberately contain

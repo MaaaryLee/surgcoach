@@ -1,32 +1,40 @@
 #!/usr/bin/env bash
 #SBATCH --job-name=score-rubric
 #SBATCH --partition=a6000
-#SBATCH --gres=gpu:4
+#SBATCH --gres=gpu:2
 #SBATCH --cpus-per-task=8
-#SBATCH --mem=200G
+#SBATCH --mem=120G
 #SBATCH --time=8:00:00
 #SBATCH --output=score-rubric-%j.out
 #SBATCH --error=score-rubric-%j.err
 
-# Score a generated batch against llm-rubric-v2.md with a judge model.
+# Score a generated batch against llm-rubric-v3.md with a judge model.
 #
 # Submitted rather than run interactively because the cluster is rarely free: an
 # salloc for 4 GPUs sat in (Resources) behind two jobs that had been running for
 # 2 days. A batch job waits without anyone watching it.
 #
 #   BATCH=outputs/event_qa_30298 sbatch scripts/score_rubric.sbatch
-#   BATCH=outputs/event_qa_30298 JUDGE=google/gemma-3-27b-it sbatch scripts/score_rubric.sbatch
+#   BATCH=outputs/event_qa_30298 JUDGE=some/other-model sbatch scripts/score_rubric.sbatch
 #
 # Pass variables as an environment prefix, NOT through --export. sbatch's export
 # list is comma separated, so --export=ALL,X="a,b" silently sets X=a. That cost a
 # job once already.
 #
-# GPU sizing, measured rather than guessed. DeepSeek-V4-Flash is 148.7 GB on disk
-# and wants roughly 171 GB of VRAM, so on 48 GB A6000s:
-#   4 GPUs = 192 GB   fits, ~21 GB headroom. The default, because it schedules.
-#   6 GPUs = 288 GB   comfortable
-#   8 GPUs = 384 GB   what was originally guessed; more than needed
-# Raise with sbatch --gres=gpu:6 if 4 turns out to OOM during the load.
+# GPU sizing. Gemma 3 27B is ~54 GB in bf16, so 2 A6000s (96 GB) is comfortable and
+# 2 is deliberately the default rather than 4: a 2-GPU job schedules on a node's
+# leftovers, where a 4-GPU job waits for most of a node to clear. With one user
+# holding mirage on a 14-day allocation that difference was days.
+#
+# DeepSeek-V4-Flash was the original judge and does not work here at all. It ships
+# FP8; FP8 needs compute capability >= 8.9 and an A6000 is 8.6, so transformers
+# dequantizes to bf16 -- turning 148.7 GB into roughly 296 GB against 192 GB of VRAM
+# on 4 GPUs. Job 30458 surfaced it as `module 'torch' has no attribute
+# 'float8_e8m0fnu'`, which reads like a version problem and is not one: a newer torch
+# would reach the same wall one step later. It needs 8 GPUs and a newer torch, and is
+# not worth either.
+#
+#   MIN_FREE_GPUS=2 sbatch --gres=gpu:4 scripts/score_rubric.sbatch   # a larger judge
 
 set -euo pipefail
 
@@ -42,8 +50,8 @@ fi
 printf '%s' "$CLUSTER_NOTES"
 
 BATCH="${BATCH:-outputs/event_qa_30298}"
-JUDGE="${JUDGE:-deepseek-ai/DeepSeek-V4-Flash}"
-RUBRIC="${RUBRIC:-Prompts_And_Pipeline/llm-rubric-v2.md}"
+JUDGE="${JUDGE:-google/gemma-3-27b-it}"
+RUBRIC="${RUBRIC:-Prompts_And_Pipeline/llm-rubric-v3.md}"
 FAULTS_ONLY="${FAULTS_ONLY:-}"
 echo "BATCH               $BATCH"
 echo "JUDGE               $JUDGE"
@@ -73,19 +81,31 @@ if [ "$GEN_MODEL" = "$JUDGE" ]; then
   [ -n "${ALLOW_SELF_JUDGE:-}" ] || exit 1
 fi
 
+# How much memory a GPU may already have on it and still count as free. 2000 MiB was
+# hardcoded, and on a shared node that is too strict rather than too safe. Job 30487
+# spent its life in the poll loop below -- "poll 3: only 1 free GPUs" -- on an 8-GPU
+# node where it needed two. Of the eight: four held this project's other job, one held
+# another user's, and two carried ~2.5 GB of residue each. Those two had 45 GB free,
+# ample for a model wanting 26 GB per GPU, and were rejected anyway. One GPU qualified.
+#
+# The default stays 2000 so the guard keeps its original strictness where that has been
+# working. Raise it when the node is busy and the model is small relative to a card:
+#   FREE_MB=8000 sbatch scripts/score_rubric.sbatch
+FREE_MB="${FREE_MB:-2000}"
+
 # Same GPU discipline as the generation job: neither cluster isolates GPUs between
 # jobs, so pin the ones actually free rather than trusting the allocation, and wait
 # instead of dying if too few are.
 NUM_FREE=0; FREE_GPUS=""
 for attempt in $(seq 1 "${GPU_WAIT_TRIES:-40}"); do
   FREE_GPUS=$(nvidia-smi --query-gpu=index,memory.used --format=csv,noheader,nounits \
-              | awk -F', ' '$2 < 2000 {print $1}' | paste -sd, -)
+              | awk -F', ' -v lim="$FREE_MB" '$2 < lim {print $1}' | paste -sd, -)
   NUM_FREE=$(echo "$FREE_GPUS" | tr ',' '\n' | grep -c . || true)
-  if [ "$NUM_FREE" -ge "${MIN_FREE_GPUS:-3}" ]; then break; fi
+  if [ "$NUM_FREE" -ge "${MIN_FREE_GPUS:-2}" ]; then break; fi
   echo "poll $attempt: only $NUM_FREE free GPUs; sleeping 300s"
   sleep 300
 done
-if [ "$NUM_FREE" -lt "${MIN_FREE_GPUS:-3}" ]; then
+if [ "$NUM_FREE" -lt "${MIN_FREE_GPUS:-2}" ]; then
   echo "ERROR: still only $NUM_FREE free GPUs; giving up" >&2; exit 1
 fi
 FREE_GPUS=$(echo "$FREE_GPUS" | tr ',' '\n' \
@@ -99,20 +119,38 @@ export CUDA_VISIBLE_DEVICES="$FREE_GPUS"
 # full run only happens if the judge demonstrably fails things it should fail.
 echo
 echo "=== self-test: can this judge fail a broken record? ==="
-if python3 scripts/score_rubric.py "$BATCH" \
-      --rubric "$RUBRIC" --backend transformers --judge-model "$JUDGE" --self-test; then
-  echo "self-test passed"
-else
-  echo "ERROR: the judge missed at least one seeded defect. Not scoring the batch." >&2
-  echo "       Fix the rubric wording for the domain it missed, or try another" >&2
-  echo "       judge, then resubmit. Set SKIP_SELF_TEST=1 only to inspect scores" >&2
-  echo "       you already know not to trust." >&2
-  [ -n "${SKIP_SELF_TEST:-}" ] || exit 1
-fi
+# Exit 2 means the judge ran and failed; anything else nonzero means it never got
+# far enough to be judged. Conflating those cost real time on job 30458, which died
+# loading the model and was reported as a rubric problem.
+gate=0
+python3 -u scripts/score_rubric.py "$BATCH" \
+      --rubric "$RUBRIC" --backend transformers --judge-model "$JUDGE" --self-test \
+  || gate=$?
+case "$gate" in
+  0)
+    echo "self-test passed"
+    ;;
+  2)
+    echo "ERROR: the judge scored at least one deliberately broken record as good." >&2
+    echo "       It loaded and answered -- this is a judge or rubric problem, not a" >&2
+    echo "       setup one. Read the MISSED lines above: they name the domain. Fix" >&2
+    echo "       that domain's wording in $RUBRIC, or try another judge." >&2
+    echo "       SKIP_SELF_TEST=1 proceeds anyway, for scores you know not to trust." >&2
+    [ -n "${SKIP_SELF_TEST:-}" ] || exit 1
+    ;;
+  *)
+    echo "ERROR: the self-test did not run (exit $gate). The judge never scored" >&2
+    echo "       anything, so nothing above says whether the rubric works." >&2
+    echo "       Read score-rubric-${SLURM_JOB_ID:-}.err for the traceback; it is" >&2
+    echo "       usually the model failing to load. Not skippable: there is no" >&2
+    echo "       partial result here to proceed past." >&2
+    exit 1
+    ;;
+esac
 
 echo
 echo "=== scoring $BATCH ==="
-python3 scripts/score_rubric.py "$BATCH" \
+python3 -u scripts/score_rubric.py "$BATCH" \
   --rubric "$RUBRIC" \
   --backend transformers \
   --judge-model "$JUDGE" \

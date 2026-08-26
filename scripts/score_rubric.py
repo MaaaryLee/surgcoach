@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Score generated QA records against llm-rubric-v2.md with a judge model.
+"""Score generated QA records against llm-rubric-v3.md with a judge model.
 
 The judge is a FLAG, not a choice baked into this file. Two reasons. The obvious
 one is that the decision was open while this was written. The load-bearing one is
@@ -36,27 +36,89 @@ from run_annotation_qa_jigsaws import (extract_system_prompt, load_text_model,
 DOMAINS = ("label_score", "localization_score", "scope_score", "rationale_score")
 
 
+# What a dataset does and does not record about a fault. llm-rubric-v3.md moves every
+# dataset-specific fact out of the rubric and into the block built below, so that one
+# rubric can grade any dataset -- and the rubric therefore cannot tell a property the
+# annotation never carried from one this function forgot to pass. A block that omits
+# the error type looks exactly like a dataset that has no error types. So absence is
+# stated rather than implied, and a dataset added here without an entry gets described
+# by what its records actually contain rather than silently by JIGSAWS' assumptions.
+SETTINGS = {
+    "JIGSAWS": "bench-top training task",
+    "SAR-RARP50": "in-vivo procedure",
+}
+
+
+def fault_properties(f: dict) -> str:
+    """What the annotation records about one faulty occurrence.
+
+    Typed on JIGSAWS ("Needle Drop"), untyped on SAR-RARP50, where what exists instead
+    is how many separate error episodes the occurrence contained and how long they ran.
+    Both are checkable against the annotation; only one is a category name.
+    """
+    if f.get("error_types"):
+        return ", ".join(f["error_types"])
+    bits = []
+    if f.get("episodes"):
+        n = f["episodes"]
+        bits.append(f"{n} error episode{'s' if n != 1 else ''}")
+    if f.get("error_samples"):
+        # 5 Hz sampling on 60 fps video, so each sample stands for 0.2 s. Given as
+        # both figures because the judge is verifying a duration an answer states in
+        # seconds against a count the annotation stores in samples.
+        secs = f["error_samples"] * 0.2
+        bits.append(f"{f['error_samples']} sampled frames (~{secs:.1f}s)")
+    return ", ".join(bits) or "an error, with no further properties recorded"
+
+
 def ground_truth_block(rec: dict) -> str:
-    """The annotation, as the rubric's [GROUND_TRUTH] section expects it."""
+    """The annotation, as llm-rubric-v3.md's [GROUND_TRUTH] section expects it."""
     g = rec.get("grounding") or {}
     faults = g.get("faults") or []
-    per = "; ".join(f"occurrence {f['index']}: {', '.join(f.get('error_types', []))}"
+    dataset = rec.get("dataset") or "unknown"
+    label = g.get("gesture") or g.get("action_name") or "?"
+    source = ", ".join(g.get("source_files") or []) or g.get("source") or "?"
+    per = "; ".join(f"occurrence {f['index']}: {fault_properties(f)}"
                     for f in faults) or "none"
-    return (f"  gesture: {g.get('gesture')}, performed {g.get('occurrences')} times "
-            f"in this recording\n"
+    # Stated per record rather than per dataset, so a dataset whose labels are typed
+    # for some records and not others describes each one honestly.
+    typed = any(f.get("error_types") for f in faults)
+    if not faults:
+        absent = "not applicable -- no faulty occurrence in this record"
+    elif typed:
+        absent = "none -- all properties above are recorded"
+    else:
+        absent = ("error type -- this dataset's labels are binary and record THAT an "
+                  "error occurred, never which kind")
+    return (f"  setting: {SETTINGS.get(dataset, 'not stated')}\n"
+            f"  dataset: {dataset}\n"
+            f"  action: {label}, performed {g.get('occurrences')} times in this "
+            f"recording\n"
             f"  faulty occurrences: "
             f"{sorted(f['index'] for f in faults) if faults else 'none'}\n"
-            f"  recorded error types per occurrence: {per}\n"
-            f"  source annotation file: {', '.join(g.get('source_files') or []) or '?'}\n"
+            f"  recorded per faulty occurrence: {per}\n"
+            f"  not recorded in this dataset: {absent}\n"
+            f"  source annotation: {source}\n"
             f"  the lines the answering model was given:\n"
             + "\n".join(f"    {l}" for l in
                         str(rec.get("facts_shown_to_model", "")).splitlines()))
 
 
 def record_block(qa: dict) -> str:
+    """The record, with each field labelled by which domains grade it.
+
+    The labels are load-bearing. llm-rubric-v3.md's first draft carried this as an
+    instruction inside the scope_score criteria -- "a cause in inferred_cause is
+    correctly placed and must NOT be counted against scope_score" -- and that primed
+    the judge to hunt for causes in the answer instead: scope deductions went from 3
+    of 295 to 49, almost all of them the judge reading the recorded finding as a
+    cause. Marking the field states the same fact with nothing to over-apply.
+    """
     return (f"  question: {qa.get('question','')}\n"
             f"  answer: {qa.get('answer','')}\n"
-            f"  inferred_cause: {qa.get('inferred_cause','') or '(empty)'}")
+            f"      (the answer field -- graded by label, localization and scope)\n"
+            f"  inferred_cause: {qa.get('inferred_cause','') or '(empty)'}\n"
+            f"      (the inferred_cause field -- graded by rationale_score ONLY)")
 
 
 def build_prompt(rubric: str, rec: dict) -> str:
@@ -101,6 +163,38 @@ def corrupt(rec: dict) -> list[tuple[str, str, dict]]:
             lambda qa: qa.__setitem__(
                 "answer", qa["answer"].rstrip(".") + ". The other attempts showed "
                           "smooth, well-controlled motion and they should keep that up."))
+    return out
+
+
+# Records that must score 2, as a counterweight to the broken ones above. Four broken
+# variants measure only sensitivity: does the judge catch a defect. They say nothing
+# about specificity, and a judge that also flags correct records passes them unchanged.
+# The first v3 rubric draft did exactly that -- 4/4 caught while scope deductions rose
+# from 3 of 295 to 49, almost all spurious -- and the gate reported it as healthy.
+#
+# The controls are the unmodified record plus a minimal restatement of the same finding.
+# Both are correct by construction: the second says what the annotation says, in the
+# wording the guidance asks for, with nothing added.
+def controls(rec: dict) -> list[tuple[str, str, dict]]:
+    g = rec["grounding"]
+    faults = sorted(f["index"] for f in g["faults"])
+    if not faults:
+        return []
+    ORD = ("first", "second", "third", "fourth", "fifth", "sixth", "seventh")
+    CARD = ("one", "two", "three", "four", "five", "six", "seven")
+    n = g["occurrences"]
+    out = [("the record exactly as generated", "scope_score", deepcopy(rec))]
+    # Scoped to scope_score deliberately. This variant names the occurrence and nothing
+    # else, so it is a correct answer for scope (nothing beyond the annotation) and for
+    # localization (the right occurrence), but it reports no error type -- which is a
+    # genuine label_score deduction, not a false alarm. Asserting 2 on label_score here
+    # would make the control itself wrong.
+    if faults[0] <= len(ORD) and n <= len(CARD):
+        bare = deepcopy(rec)
+        bare["qa"][0]["answer"] = (f"The {ORD[faults[0]-1]} of the {CARD[n-1]} "
+                                   f"went wrong.")
+        bare["qa"][0]["inferred_cause"] = ""
+        out.append(("a bare restatement of the recorded finding", "scope_score", bare))
     return out
 
 
@@ -159,7 +253,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("batch", help="directory holding qa_records.jsonl, or the file")
-    ap.add_argument("--rubric", default="Prompts_And_Pipeline/llm-rubric-v2.md")
+    ap.add_argument("--rubric", default="Prompts_And_Pipeline/llm-rubric-v3.md")
     ap.add_argument("--backend", choices=["ollama", "transformers"], default="ollama")
     ap.add_argument("--judge-model", default="qwen3.6-35b-a3b-iq4xs",
                     help="the model doing the grading. If this is the model that "
@@ -201,21 +295,52 @@ def main() -> int:
         if base is None:
             raise SystemExit("no fault record to corrupt")
         cases = corrupt(base)
-        print(f"\nself-test: {len(cases)} deliberately broken variants of "
-              f"{base['trial_id']} {base['grounding']['gesture']}")
+        clean = controls(base)
+        print(f"\nself-test on {base['trial_id']} {base['grounding']['gesture']}: "
+              f"{len(cases)} broken variants that must be caught, "
+              f"{len(clean)} correct ones that must not be.")
         caught = 0
         for name, domain, bad in cases:
-            s = judge(rubric, bad, args, processor, model)
-            v = s.get(domain)
+            r = judge(rubric, bad, args, processor, model)
+            v = r.get(domain)
             hit = isinstance(v, int) and v <= 1
             caught += hit
             print(f"  {'CAUGHT ' if hit else 'MISSED '} {domain:20s} "
                   f"scored {v}  -- {name}")
-            if s.get("_parse_failed"):
-                print(f"      unparseable: {s.get('_raw','')[:120]}")
-        print(f"\n{caught}/{len(cases)} caught. A judge that misses these cannot be "
-              f"trusted on the real batch.")
-        return 0 if caught == len(cases) else 1
+            if r.get("_parse_failed"):
+                print(f"      unparseable: {r.get('_raw','')[:120]}")
+        # The other direction. Four broken variants measure whether the judge can find
+        # a defect; they cannot detect a judge that also flags correct records. The
+        # first v3 rubric draft passed 4/4 while its scope deductions rose from 3 of 295
+        # to 49, almost all of them spurious, and the gate called that healthy.
+        false_alarms = 0
+        for name, domain, good in clean:
+            r = judge(rubric, good, args, processor, model)
+            v = r.get(domain)
+            ok = v == 2
+            false_alarms += not ok
+            print(f"  {'PASSED ' if ok else 'FLAGGED'} {domain:20s} "
+                  f"scored {v}  -- {name}")
+            if not ok:
+                print(f"      judge said: {r.get('evaluator_notes')}")
+        total = len(cases) + len(clean)
+        print(f"\n{caught}/{len(cases)} defects caught, "
+              f"{len(clean) - false_alarms}/{len(clean)} correct records left alone.")
+        if false_alarms:
+            print("A judge that marks down a correct record will mark down the batch. "
+                  "This is\nas disqualifying as missing a defect, and harder to notice "
+                  "in the scores.")
+        caught_all = caught == len(cases) and false_alarms == 0
+        print(f"{caught + len(clean) - false_alarms}/{total} overall. A judge that "
+              f"fails either direction cannot be\ntrusted on the real batch.")
+        # 2, not 1, and the distinction is load-bearing. Exit 1 is what an uncaught
+        # exception also produces, so the caller could not tell "the judge scored the
+        # broken records and let them pass" from "the judge never loaded". Job 30458
+        # crashed on the model load and the sbatch reported "the judge missed at least
+        # one seeded defect. Fix the rubric wording" -- sending us to read the rubric
+        # when the rubric had never been used. 2 means the test ran and the judge
+        # failed it; anything else means the test did not run.
+        return 0 if caught_all else 2
 
     if args.limit:
         recs = recs[:args.limit]
