@@ -76,15 +76,31 @@ note "USER                $WHO"
 #
 # Watch this line. The 35B snapshot is ~69 GB, so an HF_HOME that does not
 # already hold it means downloading it before generation starts.
-if [ -z "${HF_HOME:-}" ]; then
+# Also re-probed when already set, not just when empty. Every variable here is
+# written ${VAR:-default} and therefore inherits whatever the submitting shell had,
+# and --export=ALL carries that into the job -- so a value that was fine in a login
+# shell last week arrives in a job on a mount that has since gone read-only.
+if [ -z "${HF_HOME:-}" ] || ! mkdir -p "$HF_HOME" 2>/dev/null; then
   cand="$SHARED/.cache/huggingface/$WHO"
   if mkdir -p "$cand" 2>/dev/null; then HF_HOME="$cand"
   else HF_HOME="$(dirname "$WORK_DIR")/.cache/huggingface"; fi
 fi
 export HF_HOME
-# SLURM presets TMPDIR to node-local /tmp, which is correct for scratch and
-# faster than the shared mount, so it is left alone when already set.
-export TMPDIR="${TMPDIR:-$SHARED/.tmp/event_qa_$WHO}"
+
+# SLURM presets TMPDIR to node-local /tmp, which is correct for scratch and faster
+# than the shared mount, so a value already set is kept -- but only if it is
+# writable. Job 30471 died because it was not: a stale shared path leaked in from a
+# login shell that had sourced this file, the shared mount had since become
+# read-only, and the four cache directories below inherited it. The mkdir at the
+# bottom of this file swallows its own failure with `|| true`, so the first sign was
+# transformers raising Errno 13 -- after the question builder had already run and
+# printed a page of healthy-looking setup.
+if [ -z "${TMPDIR:-}" ] || ! mkdir -p "$TMPDIR" 2>/dev/null; then
+  for cand in "$SHARED/.tmp/event_qa_$WHO" "/tmp/event_qa_$WHO"; do
+    if mkdir -p "$cand" 2>/dev/null; then TMPDIR="$cand"; break; fi
+  done
+fi
+export TMPDIR
 note "HF_HOME             $HF_HOME"
 note "TMPDIR              $TMPDIR"
 if [ -d "$HF_HOME/hub" ] || [ -d "$HF_HOME/models--Qwen--Qwen3.6-35B-A3B" ]; then
@@ -107,13 +123,20 @@ export PYTHONFAULTHANDLER=1
 # Node-local rather than the shared mount on purpose: these are compile caches, they
 # are hot during the run and worthless afterwards, and a shared filesystem makes
 # Triton's many small writes slow.
-export XDG_CACHE_HOME="${XDG_CACHE_HOME:-$TMPDIR/xdg_cache}"
-export TRITON_CACHE_DIR="${TRITON_CACHE_DIR:-$TMPDIR/triton}"
-export TORCHINDUCTOR_CACHE_DIR="${TORCHINDUCTOR_CACHE_DIR:-$TMPDIR/inductor}"
-export TORCH_HOME="${TORCH_HOME:-$TMPDIR/torch}"
+# Inherit an already-set value only when it is usable. These are the four that
+# carried the dead path into job 30471: TMPDIR itself was corrected by slurmstepd,
+# which reset it to /tmp, but the caches derived from it were not, because each had
+# its own leaked value and ${VAR:-...} never looks at it again.
+usable_dir() {  # already-set value, default
+  if [ -n "$1" ] && mkdir -p "$1" 2>/dev/null; then printf '%s' "$1"; return; fi
+  mkdir -p "$2" 2>/dev/null || true
+  printf '%s' "$2"
+}
+export XDG_CACHE_HOME="$(usable_dir "${XDG_CACHE_HOME:-}" "$TMPDIR/xdg_cache")"
+export TRITON_CACHE_DIR="$(usable_dir "${TRITON_CACHE_DIR:-}" "$TMPDIR/triton")"
+export TORCHINDUCTOR_CACHE_DIR="$(usable_dir "${TORCHINDUCTOR_CACHE_DIR:-}" "$TMPDIR/inductor")"
+export TORCH_HOME="$(usable_dir "${TORCH_HOME:-}" "$TMPDIR/torch")"
 export TRANSFORMERS_CACHE="${TRANSFORMERS_CACHE:-$HF_HOME/hub}"
-mkdir -p "$XDG_CACHE_HOME" "$TRITON_CACHE_DIR" "$TORCHINDUCTOR_CACHE_DIR" \
-         "$TORCH_HOME" 2>/dev/null || true
 note "CACHES              $TMPDIR (triton, inductor, torch, xdg)"
 
 # Last resort for libraries that read $HOME directly rather than an XDG variable.
