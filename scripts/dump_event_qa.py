@@ -19,7 +19,7 @@ import argparse
 import json
 import textwrap
 import sys
-from collections import Counter
+from collections import Counter, defaultdict
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -67,6 +67,108 @@ def wrap(label: str, text: str) -> str:
     return textwrap.fill(f"{label}{text}", WIDTH, subsequent_indent=" " * len(label))
 
 
+# The worked example under "HOW TO READ THE TIMESTAMP", computed from the batch being
+# dumped rather than hardcoded. An earlier version pasted one JIGSAWS trial's numbers
+# in, which meant a SAR-RARP50 report illustrated itself with gesture ids that do not
+# exist in that dataset -- and would have gone stale the moment a batch was regenerated.
+def _t(span: str) -> float:
+    """Seconds from '0:43.4', or a bare frame number from '11729'."""
+    span = span.strip()
+    if ":" in span:
+        m, s = span.split(":")
+        return int(m) * 60 + float(s)
+    return float(span)
+
+
+def pick_example(recs: list[dict]) -> str | None:
+    """A trial worth walking through: several records, at least one of them faulty.
+
+    Prefers Needle_Passing_B002 when present, because that is the trial review asked
+    about twice and the one the explanation was written against.
+    """
+    by_trial: dict[str, list[dict]] = defaultdict(list)
+    for r in recs:
+        by_trial[r["trial_id"]].append(r)
+    usable = {t: g for t, g in by_trial.items()
+              if len(g) >= 2 and any((r.get("grounding") or {}).get("faults") for r in g)
+              and all(r.get("span") for r in g)}
+    if not usable:
+        return None
+    if "Needle_Passing_B002" in usable:
+        return "Needle_Passing_B002"
+    return max(usable, key=lambda t: (len(usable[t]), t))
+
+
+def example_block(recs: list[dict], trial: str, noun: str) -> list[str]:
+    """The timeline, the per-occurrence table, and the faults in time order."""
+    group = sorted((r for r in recs if r["trial_id"] == trial),
+                   key=lambda r: (r.get("grounding") or {}).get("gesture") or "")
+    out: list[str] = []
+    spans = [(_t(r["span"].split("-")[0]), _t(r["span"].split("-")[1])) for r in group]
+    lo, hi = min(a for a, _ in spans), max(b for _, b in spans)
+    if hi <= lo:
+        return out
+    W = 62
+
+    def col(t: float) -> int:
+        return int((t - lo) / (hi - lo) * (W - 1))
+
+    out.append(f"Worked example: {trial}, every record it produced, on one clock.")
+    out.append("")
+    for r, (a, b) in zip(group, spans):
+        g = r["grounding"] or {}
+        row = [" "] * W
+        for i in range(col(a), col(b) + 1):
+            row[i] = "-"
+        row[col(a)], row[col(b)] = "[", "]"
+        for f in g.get("faults") or []:
+            fs = f.get("span") or f"{f.get('start_frame')}-{f.get('end_frame')}"
+            fa, fb = (_t(x) for x in fs.split("-"))
+            for i in range(col(fa), max(col(fb), col(fa)) + 1):
+                row[i] = "#"
+        out.append(f"  {(g.get('gesture') or g.get('action_name') or '?')[:6]:<7s}"
+                   f"{''.join(row)}")
+    out.append("")
+    out.append(f"  [---] all occurrences of one {noun}       # a faulty occurrence")
+    out.append("  A bar opening with # means its FIRST occurrence was the faulty one.")
+    out.append("")
+    out.append(f"Every occurrence, clean ones included -- these are not in the records")
+    out.append("themselves, which list only the faults:")
+    out.append("")
+    for r in group:
+        g = r["grounding"] or {}
+        name = g.get("gesture") or g.get("action_name") or "?"
+        n = g.get("occurrences") or 0
+        fa = {f["index"]: f for f in g.get("faults") or []}
+        out.append(f"  {name}  --  {n} occurrences, span {r['span']}")
+        for i in range(1, n + 1):
+            f = fa.get(i)
+            if f:
+                sp = f.get("span") or f"frames {f.get('start_frame')}-{f.get('end_frame')}"
+                what = "; ".join(f.get("error_types") or []) or "error recorded"
+                out.append(f"      {i}/{n}   {sp:<20s} {what}")
+            else:
+                out.append(f"      {i}/{n}   {'(no span -- clean)':<20s} clean")
+        out.append("")
+    ordered = []
+    for r in group:
+        g = r["grounding"] or {}
+        name = g.get("gesture") or g.get("action_name") or "?"
+        for f in g.get("faults") or []:
+            sp = f.get("span") or f"{f.get('start_frame')}-{f.get('end_frame')}"
+            what = "; ".join(f.get("error_types") or []) or "error recorded"
+            ordered.append((_t(sp.split("-")[0]), sp, name, f["index"],
+                            g.get("occurrences"), what))
+    if ordered:
+        out.append("The faults alone, in time order. This is what a single record cannot")
+        out.append(f"show you, because each record sees one {noun} only:")
+        out.append("")
+        for _, sp, name, i, n, what in sorted(ordered):
+            out.append(f"  {sp:<20s} {name:<7s} occurrence {i} of {n}   {what}")
+        out.append("")
+    return out
+
+
 def evidence_line(grounding: dict) -> str:
     """The measurement in one line, whichever kind of event it came from."""
     g = grounding or {}
@@ -76,14 +178,40 @@ def evidence_line(grounding: dict) -> str:
     if "faults" in g:
         n = g.get("occurrences", 0)
         faults = g.get("faults") or []
+        # SAR-RARP50 names the action differently and describes a fault differently.
+        # Its labels are binary, so a fault has no error type to print; what it has
+        # instead is how many separate error episodes the instance contained and how
+        # many 5 Hz samples they covered. And there is one source per dataset rather
+        # than a list of annotator files.
+        label = g.get("gesture") or g.get("action_name") or "the action"
+        source = ", ".join(g.get("source_files", [])) or g.get("source", "")
         if not faults:
-            return (f"{g.get('gesture')} occurs {n} times; none marked as an error, in "
-                    f"{', '.join(g.get('source_files', []))}")
-        parts = ", ".join(
-            f"occurrence {f['index']} ({f['span']}): {'; '.join(f['error_types'])}"
-            for f in faults)
-        return (f"{g.get('gesture')} occurs {n} times. {parts}. Recorded in "
-                f"{', '.join(g.get('source_files', []))}")
+            return f"{label} occurs {n} times; none marked as an error, in {source}"
+        if "span" in faults[0]:
+            parts = ", ".join(
+                f"occurrence {f['index']} ({f['span']}): {'; '.join(f['error_types'])}"
+                for f in faults)
+        else:
+            parts = ", ".join(
+                f"occurrence {f['index']} (frames {f['start_frame']}-{f['end_frame']}): "
+                f"{f['episodes']} episode{'s' if f['episodes'] != 1 else ''}, "
+                f"{f['error_samples']} samples"
+                for f in faults)
+        # Name the clean ones rather than leaving them to subtraction. This line listed
+        # only the faults, so "occurs 3 times" followed by two entries made a reader
+        # look for a missing third -- asked at review, and a fair question: the absent
+        # occurrence and an occurrence we failed to print look identical on the page.
+        clean = [i for i in range(1, n + 1)
+                 if i not in {f["index"] for f in faults}]
+        if clean:
+            which = ", ".join(str(i) for i in clean)
+            tail = (f" No error recorded for occurrence{'s' if len(clean) > 1 else ''} "
+                    f"{which}, which is why {'they are' if len(clean) > 1 else 'it is'} "
+                    f"not listed above.")
+        else:
+            tail = " Every occurrence is listed, because every one carries an error."
+        return (f"{label} occurs {n} times. {parts}.{tail} "
+                f"Recorded in {source}")
     if g.get("error_types"):
         # Provenance first: the error type is the fact the question rests on, and the
         # source file makes any record traceable back to the exact annotation row.
@@ -189,46 +317,123 @@ def main() -> int:
     # A report generator that misdescribes its own input is worse than no report.
     locate_grounded = bool(kinds.get("locate"))
     error_grounded = bool(kinds.get("error")) or locate_grounded
+    # The locate design now runs on two datasets, and the paragraphs below make
+    # dataset-specific claims: which annotations the verdicts come from, what is
+    # excluded and why, and what an answer is able to report. Printing the JIGSAWS
+    # provenance over SAR-RARP50 records would credit the wrong annotators, name an
+    # exclusion that does not apply, and promise an error type the labels do not
+    # carry. A report generator that misdescribes its own input is worse than none,
+    # so branch on what the records say they are rather than on the question kind.
+    rarp = {r.get("dataset") for r in recs} == {"SAR-RARP50"}
     add("ERROR-GROUNDED QA SAMPLES" if error_grounded else "EVENT-GROUNDED QA SAMPLES")
     add("=" * WIDTH)
     add("")
     if locate_grounded:
         negatives = sum(1 for r in recs
                         if not (r.get("grounding") or {}).get("faults"))
-        add("Each question names a gesture the trial performs several times and asks how")
-        add("those went. It gives no timestamp, no ordinal and no count, so the model has")
-        add("to find which occurrence went wrong -- the half of the task a timestamped")
-        add("question removes. The model never saw the video: it is given, separately from")
-        add("the question, which occurrences carry a recorded error and which do not.")
+        if rarp:
+            add("Each question names an action the surgeon performs several times in one")
+            add("recording and asks how those went. It gives no timestamp, no ordinal and no")
+            add("count, so the model has to find which occurrence went wrong -- the half of")
+            add("the task a timestamped question removes. The model never saw the video: it")
+            add("is given, separately from the question, which occurrences carry a recorded")
+            add("error and which do not.")
+        else:
+            add("Each question names a gesture the trial performs several times and asks how")
+            add("those went. It gives no timestamp, no ordinal and no count, so the model has")
+            add("to find which occurrence went wrong -- the half of the task a timestamped")
+            add("question removes. The model never saw the video: it is given, separately from")
+            add("the question, which occurrences carry a recorded error and which do not.")
         add("")
-        add("This is only well posed because the UVA-DSA labels are exhaustive rather than")
-        add("a list of errors. Every gesture instance is explicitly scored, so for a given")
-        add("trial and gesture we know which occurrences are clean, an answer naming the")
-        add("wrong one is measurably wrong, and a gesture with no errors at all is a valid")
-        add("question whose correct answer is that nothing went wrong.")
+        if rarp:
+            add("This is only well posed because the SEDMamba labels are exhaustive: every")
+            add("sampled frame carries a verdict, so for a given recording and action we know")
+            add(f"which occurrences are clean, an answer naming the wrong one is measurably")
+            add("wrong, and an action with no errors at all is a valid question whose correct")
+            add("answer is that nothing went wrong.")
+        else:
+            add("This is only well posed because the UVA-DSA labels are exhaustive rather than")
+            add("a list of errors. Every gesture instance is explicitly scored, so for a given")
+            add("trial and gesture we know which occurrences are clean, an answer naming the")
+            add("wrong one is measurably wrong, and a gesture with no errors at all is a valid")
+            add("question whose correct answer is that nothing went wrong.")
         add("")
         add(f"{negatives} of these {len(recs)} records are such negatives -- the")
         add("direct test of whether the model invents a fault where there is none,")
         add("which no fault-only batch can measure.")
         add("")
+        if rarp:
+            # Dated to its basis on purpose. These are population figures, not derived
+            # from the batch being dumped, so they drift whenever the parser changes --
+            # and they already did: the 9-record sample of job 30486 was drawn from a
+            # 153-record pool over 44 videos, before six split-part error files were
+            # recovered. Printing the current figures against an older batch without
+            # saying so states a provenance that is not true.
+            add("Across the full set the negatives are far scarcer than in this sample.")
+            add("Measured over the 51-video parse: 15 of 183 records are all-clean, 8%.")
+            add("(The same parse over 44 videos, before the split-part error files were")
+            add("recovered, gave 11 of 153 -- 7%. A batch generated before that recovery")
+            add("was sampled from the smaller pool.) The per-instance error rate here is")
+            add("~0.5 against JIGSAWS' ~0.20, and actions recur 10-16 times against 2-7,")
+            add("so (1-p)^n makes an all-clean record nearly impossible. A sampled batch")
+            add("is BETTER balanced than the whole set, because the sampler takes every")
+            add("clean record it can find. Do not read this sample's balance as the")
+            add("population's.")
+            add("")
         add("Each answer carries only what the annotations state. Where a record has a")
         add("recorded fault, the likely explanation is in a separate `inferred_cause`")
         add("field, printed below under its own heading and never run together with the")
         add("answer. Nothing records whether those explanations are correct: the labels")
-        add("say THAT the needle was at the wrong angle, never WHY. Keeping them in one")
-        add("field left 31% of the answer text unverifiable with nothing marking which")
-        add("31%. Reviewing whether the causes are clinically plausible is a separate")
-        add("question from reviewing the answers, and needs someone who operates.")
+        if rarp:
+            add("say THAT something went wrong and for how long, never WHY. Reviewing")
+            add("whether the causes are clinically plausible is a separate question from")
+            add("reviewing the answers, and needs someone who operates.")
+        else:
+            add("say THAT the needle was at the wrong angle, never WHY. Keeping them in one")
+            add("field left 31% of the answer text unverifiable with nothing marking which")
+            add("31%. Reviewing whether the causes are clinically plausible is a separate")
+            add("question from reviewing the answers, and needs someone who operates.")
         add("")
-        add("Error labels are from the UVA-DSA consensus annotations for JIGSAWS")
-        add("(github.com/UVA-DSA/ExecProc_Error_Analysis, arXiv 2106.11962, Hutchinson et")
-        add("al.), whose frame bounds match the JIGSAWS gesture transcriptions exactly.")
-        add("A gesture is skipped unless every one of its occurrences in that trial carries")
-        add("a label: without that, 'did any of them go wrong' has no defensible answer.")
-        add("")
-        add("Out of View labels are excluded. They are 57% of all labelled errors but")
-        add("record an instrument leaving the camera frame, which is a framing problem whose")
-        add("only coaching is 'keep it in view'.")
+        if rarp:
+            add("Two sources, joined by frame index. SAR-RARP50's action_continuous.txt gives")
+            add("which action ran over which frames, so 'which occurrence' has a referent.")
+            add("SEDMamba's error_GT gives one binary label per sampled frame, at 5 Hz on 60")
+            add("fps video. Runs of flagged samples are reconstructed into intervals and each")
+            add("interval assigned to the one instance holding most of it, rather than")
+            add("counting an instance faulty because any frame inside it was flagged -- which")
+            add("charges an error straddling a boundary to both neighbours.")
+            add("")
+            add("THE LABELS ARE BINARY. They record that an error occurred, never which kind.")
+            add("So an answer cannot name a type of problem, and one that does has invented")
+            add("the most important word in the sentence. What the facts supply instead is")
+            add("how many separate error episodes an instance contained and roughly how long")
+            add("they lasted, both derived from the intervals and checkable against them.")
+            add("")
+            add("Two actions are excluded, by measurement rather than taste. Action 0 is a")
+            add("catch-all for everything unnamed, and a span meaning 'none of the above'")
+            add("cannot carry a verdict. 'Tying a knot' had 8 instances across 44 videos, 7 of")
+            add("them faults -- a category whose negative case has one example cannot support")
+            add("a question whose answer is sometimes that nothing went wrong.")
+            add("")
+            add("These are real prostatectomies performed by eight operators of differing")
+            add("seniority, not bench-top exercises, so the questions say 'the surgeon' and")
+            add("the prompt is Prompts_And_Pipeline/system-prompt-rarp.md rather than the")
+            add("events prompt, which forbids naming anatomy on the grounds that there is no")
+            add("patient.")
+            add("")
+            add("The error annotations are SEDMamba's, licensed CC BY-NC-SA 4.0. Whether a")
+            add("derived QA dataset inherits ShareAlike is unresolved and is not a technical")
+            add("question.")
+        else:
+            add("Error labels are from the UVA-DSA consensus annotations for JIGSAWS")
+            add("(github.com/UVA-DSA/ExecProc_Error_Analysis, arXiv 2106.11962, Hutchinson et")
+            add("al.), whose frame bounds match the JIGSAWS gesture transcriptions exactly.")
+            add("A gesture is skipped unless every one of its occurrences in that trial carries")
+            add("a label: without that, 'did any of them go wrong' has no defensible answer.")
+            add("")
+            add("Out of View labels are excluded. They are 57% of all labelled errors but")
+            add("record an instrument leaving the camera frame, which is a framing problem whose")
+            add("only coaching is 'keep it in view'.")
     elif error_grounded:
         add("Each question names an error that a human reviewer recorded while watching the")
         add("video, at the span where it happened, and asks about that error specifically.")
@@ -304,12 +509,23 @@ def main() -> int:
             f"across {len(all_recs)} records.")
         add(f"  The most repeated question appears {qd.most_common(1)[0][1]} times, the "
             f"most repeated answer {ad.most_common(1)[0][1]} times.")
-        add("  Both are expected. A question names a gesture and asks which occurrence")
-        add("  went wrong, so distinct wordings are capped by the number of gesture")
-        add("  labels times the number of templates. And two recordings where the same")
-        add("  gesture was performed the same number of times with nothing wrong have")
-        add("  the same correct answer. The repetition is across recordings, never")
-        add("  within one.")
+        # Same argument either way; the two datasets just call the unit something
+        # different. Written out rather than interpolated, because substituting one
+        # word mid-sentence silently rewraps the whole paragraph.
+        if rarp:
+            add("  Both are expected. A question names an action and asks which occurrence")
+            add("  went wrong, so distinct wordings are capped by the number of action")
+            add("  labels times the number of templates. And two recordings where the same")
+            add("  action was performed the same number of times with nothing wrong have")
+            add("  the same correct answer. The repetition is across recordings, never")
+            add("  within one.")
+        else:
+            add("  Both are expected. A question names a gesture and asks which occurrence")
+            add("  went wrong, so distinct wordings are capped by the number of gesture")
+            add("  labels times the number of templates. And two recordings where the same")
+            add("  gesture was performed the same number of times with nothing wrong have")
+            add("  the same correct answer. The repetition is across recordings, never")
+            add("  within one.")
         add("")
 
         batch_issues = check_batch(all_recs)
@@ -329,10 +545,21 @@ def main() -> int:
                 add("The most repeated tracked phrases, for reference:")
                 for label, share in shares[:3]:
                     add(f"  - {label}: {share:.0%} of answers")
-            add("That was not true of earlier batches. Asking about a recorded error rather")
-            add("than an inferred one took the worst case from 93% of answers to 25%,")
-            add("and assigning each record its hedge and its opening rather than asking")
-            add("for variety took it the rest of the way.")
+            # The two figures were measured on the JIGSAWS batches, where the tracked
+            # phrases come from. Stated unattributed they read as measurements of
+            # whatever batch is being dumped, which for a second dataset is wrong.
+            if rarp:
+                add("The tracked phrases and the two figures below come from the JIGSAWS")
+                add("batches, not from this one; they are the design history of the hedge and")
+                add("opening machinery this dataset inherits. There, asking about a recorded")
+                add("error rather than an inferred one took the worst case from 93% of answers")
+                add("to 25%, and assigning each record its hedge and its opening rather than")
+                add("asking for variety took it the rest of the way.")
+            else:
+                add("That was not true of earlier batches. Asking about a recorded error rather")
+                add("than an inferred one took the worst case from 93% of answers to 25%,")
+                add("and assigning each record its hedge and its opening rather than asking")
+                add("for variety took it the rest of the way.")
     elif RETIRED & set(kinds):
         add("This batch contains retired question kinds. Their measures were correlated")
         add("against the graded scores over all 103 trials and showed no relationship, so")
@@ -361,13 +588,63 @@ def main() -> int:
         add("a motion proxy cannot.)")
     add("")
 
+    # Asked at review twice, both times by someone reading the timestamps and
+    # reasonably concluding the records were consecutive chunks of the recording. They
+    # are not, and nothing on the page said so.
+    if locate_grounded:
+        noun = "action" if rarp else "gesture"
+        add("")
+        add("-" * WIDTH)
+        add("HOW TO READ THE TIMESTAMP ON EACH RECORD")
+        add("-" * WIDTH)
+        add("")
+        add(f"The span beside [locate] is NOT when that record happened. It is the")
+        add(f"stretch of video containing every occurrence of that one {noun}: from the")
+        add(f"start of its first to the end of its last.")
+        add("")
+        unit = "recording" if rarp else "trial"
+        ex = pick_example(recs)
+        if ex:
+            add(f"So the records for one {unit} nearly all cover the same stretch,")
+            add(f"because each {noun} recurs throughout it. They are the same minute or")
+            add(f"two looked at once per {noun}, not consecutive chunks end to end.")
+            add("")
+            add(f"The ends differ because each {noun}'s first and last occurrence fall")
+            add("at different points in the cycle -- positioning comes first in a stitch,")
+            add("so it starts earliest; pulling suture comes last, so it ends latest.")
+            add("")
+            for line in example_block(recs, ex, noun):
+                add(line)
+        else:
+            # A sampled batch is usually one record per recording, drawn across as many
+            # recordings as possible. There is then no sibling record to overlap with,
+            # and claiming otherwise would describe a batch this is not.
+            add(f"This batch holds at most one record per {unit}, so the overlapping")
+            add(f"spans you would see in a full run do not arise here -- there is no")
+            add(f"second {noun} from the same {unit} to overlap with. The span still")
+            add(f"means what it says above: the stretch holding every occurrence of the")
+            add(f"one {noun} the question asks about, which is most of the {unit}.")
+            add("")
+        add(f"AND WHY ONE {noun.upper()} PER RECORD. The question asks which OCCURRENCE went")
+        add(f"wrong, and \"the second occurrence\" only means something within a single")
+        add(f"{noun}. Merged into one record, occurrence 2 might be a transfer while")
+        add("occurrence 3 is a positioning, and there would be nothing coherent to count.")
+        add("")
+
     for trial in trials:
         group = [r for r in recs if r["trial_id"] == trial]
-        info = group[0].get("source_annotation", {})
+        info = group[0].get("source_annotation") or {}
         add("")
         add("=" * WIDTH)
-        add(f"{trial}   skill {info.get('skill_level')}   "
-            f"GRS {info.get('grs_total')}/30   {len(group)} records")
+        # SAR-RARP50 has no per-recording skill label or GRS score -- its operators are
+        # graded by role, not scored -- so the JIGSAWS header printed "skill None
+        # GRS None/30", which reads as missing data rather than as a column that does
+        # not exist for this dataset.
+        if info.get("skill_level") is not None or info.get("grs_total") is not None:
+            add(f"{trial}   skill {info.get('skill_level')}   "
+                f"GRS {info.get('grs_total')}/30   {len(group)} records")
+        else:
+            add(f"{trial}   {len(group)} records")
         add("=" * WIDTH)
         for rec in group:
             add("")
