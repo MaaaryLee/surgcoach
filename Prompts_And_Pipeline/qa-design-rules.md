@@ -150,23 +150,48 @@ were correct terse answers.
 
 ## 6. Evaluating with a model
 
-**6.1 The judge must not be the model that generated the answers**, for any domain
-without ground truth in the prompt. It will find its own reasoning plausible, having
-drawn on the same priors to write it, and the score will read like evidence while
-measuring self-agreement.
+**6.1 The judge must not be the model that generated the answers**, for any check it
+could be blind to on its own output. Originally this was about plausibility scoring.
+It survives that domain's removal: `cause_check` asks whether an inferred cause
+claims something unobservable, and the model that wrote the cause wrote it believing
+it was fine.
 
 **6.2 Prove the judge can fail before trusting that it passed.** Feed it records
 that each break exactly one domain. A judge scoring those full marks would score the
 whole batch full marks, and that output is indistinguishable from a clean result.
 
-**6.3 Report domains separately, never summed.** They are not commensurable: a low
-localization score is a defect in the record, a low rationale score is a flag for
-human review. Report the abstention count beside them.
+**6.3 Report domains separately, never summed.** A single figure hides which check
+failed, and the checks are not interchangeable: a localization deduction is the wrong
+occurrence named, a scope deduction is a sentence to delete. Report the abstention
+count beside them. Never average a categorical check against a 0-2 score -- there is
+no order between "claims something unobservable" and "gives advice", so a mean would
+invent one.
 
 **6.4 A rubric written for an earlier design will punish the current one.** v1.1's
 evidence domain required a timestamp, which this design deliberately removed on the
 reviewer's own reasoning -- applied unchanged it would have scored a correct batch
 near zero on a third of its weight.
+
+**6.5 Do not ask a model to score what nothing can verify.** v3's `rationale_score`
+rated whether an inferred cause was "plausible and specific", 0-2. Over 295 records
+it used two of its three levels, covered 23% of the batch, and **24 of its 25
+deductions gave one reason** -- "plausible but generic". One bit, at a GPU-hour, and
+the bit described our own generator: causes get an opening assigned by hash, so ten
+of 68 begin "This is what happens when". The number read like a data-quality metric
+and was not one.
+
+Split such a question by what can answer it. **Genericity is computable**, so
+`cause_genericity.py` computes it -- a cause is generic if it contains no content
+word from its own error type or action label, which is decidable and identical on a
+rerun. **Rule violations are decidable**, so `cause_check` asks a model three rules
+with named answers. **Plausibility is neither**, so it goes to a surgeon and no
+number stands in for one. A score with nothing behind it is worse than a blank,
+because a blank does not get quoted.
+
+**6.6 A metric that only ever returns two values is a boolean wearing a scale.**
+Check the distribution before defending the design. If one value never appears and
+the deductions share a reason, the extra levels are decoration and the reason is the
+finding.
 
 ## 7. What none of this establishes
 

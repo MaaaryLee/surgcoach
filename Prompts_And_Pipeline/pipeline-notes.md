@@ -76,15 +76,15 @@ call -- the hurdle is five minutes and the alternative was unusable. A secondary
 benefit decided the GPU count: 27B in bf16 fits on 2 A6000s, and a 2-GPU job
 schedules on a node's leftovers where a 4-GPU job waits for most of a node.
 
-They must not be the same model, and the reason is specific rather than general
-hygiene. Three of the four rubric domains have the ground truth in the prompt, so
-the judge is verifying and its identity barely matters. `rationale_score` does not:
-it asks whether an inferred cause is clinically plausible, with nothing to check
-against. Qwen judging Qwen would find its own reasoning plausible because it drew
-on the same priors to write it, and the resulting number would measure
-self-agreement while reading like evidence. `score_rubric.sbatch` therefore refuses
-to run when the judge matches the model recorded in the batch, unless
-`ALLOW_SELF_JUDGE=1` is passed deliberately.
+They must not be the same model. Under v4 every check has its ground truth in the
+prompt, so the original reason for this -- `rationale_score` asking whether a cause
+was plausible, with nothing to check against -- is gone with the domain. The rule
+survives in a narrower form. `cause_check` asks whether an inferred cause claims
+something unobservable, and the model that wrote that cause wrote it believing it
+was fine; asking it to catch its own rule violation is the one question it is worst
+placed to answer. `score_rubric.sbatch` therefore still refuses to run when the
+judge matches the model recorded in the batch, unless `ALLOW_SELF_JUDGE=1` is passed
+deliberately.
 
 Judge quality was not what decided this, and a better model should displace Gemma
 when one is available. What it must keep is the property above -- a judge that did
@@ -95,11 +95,19 @@ loadable by the installed transformers and torch.
 ### The rubric changed; the table below is the older one
 
 The three-row table that follows is llm-rubric-v1.1, and it no longer matches what
-the pipeline produces. Two changes, made in `llm-rubric-v2.md` and carried into
-`llm-rubric-v3.md`, which is now the live rubric -- v3 generalises the same four
-domains across datasets by moving every dataset-specific fact into the per-record
-ground-truth block. See its own header for what it changed and for the first v3
-draft that had to be discarded:
+the pipeline produces. The live rubric is `llm-rubric-v4.md`: three domains scored
+0-2, plus `cause_check`, a rule check on `inferred_cause` that returns a word. v3
+generalised across datasets by moving every dataset-specific fact into the
+per-record ground-truth block, and v4 kept that and removed the fourth domain.
+`rubric-history.md` carries the version history, including two drafts that scored
+worse than the ones they replaced. Three changes matter for reading the old table:
+
+- **`rationale_score` is gone.** It rated whether an inferred cause was plausible.
+  Over the 295-record batch it returned 2 on 43 records, 1 on 25, 0 on none, and 24
+  of the 25 deductions gave one reason: "plausible but generic". That is a fact
+  about our generator's hedge bank, not about the data, and plausibility itself is
+  not machine-checkable. Genericity is now computed by `cause_genericity.py` with no
+  judge; correctness goes to a surgeon.
 
 - **Evidence span is now occurrence, not timestamp.** The v1.1 row awards 2 for
   "correct timestamp supporting the answer". These questions deliberately contain
