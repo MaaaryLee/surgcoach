@@ -1,0 +1,290 @@
+SCRIPTS             /mnt/meg/paneric/surgcoach/scripts
+PYTHON              /mnt/meg/paneric/.python/uv-pythons/cpython-3.10-linux-x86_64-gnu/bin/python3 (Python 3.10.21)
+WORK_DIR            /mnt/meg/paneric/surgcoach
+JIGSAWS_ROOT        /data/shared/datasets/surgical_skill/JIGSAWS
+QWEN36_PACKAGE_DIR  /data/shared/datasets/surgical_skill/.python/qwen36/site-packages
+SYSTEM_PROMPT       /mnt/meg/paneric/surgcoach/Prompts_And_Pipeline/system-prompt-events.md
+PYTHON HEADERS      /mnt/meg/paneric/.python/uv-pythons/cpython-3.10-linux-x86_64-gnu/include
+USER                paneric
+HF_HOME             /mnt/meg/paneric/.cache/huggingface
+TMPDIR              /tmp
+HF_HOME state       has a hub/ cache
+CACHES              /tmp (triton, inductor, torch, xdg)
+MAX_NEW_TOKENS      9000
+TEMPERATURE         0.7
+SYSTEM PROMPT       /mnt/meg/paneric/surgcoach/Prompts_And_Pipeline/system-prompt-multibypass.md
+MB140_ROOT          /data/shared/datasets/surgical_skill/MultiBypass140
+OUT_ROOT            /mnt/meg/paneric/surgcoach/outputs/multibypass_qa_35602
+LIMIT               none (all records)
+UNIT                segment
+SHARD               3/8 of the selected batch
+
+=== questions ===
+templates validated against all 46 step labels
+
+906 clip-review questions built: 670 with one event, 236 clean
+  refused: {'no 5 minutes of footage without another event': 47, 'two events of the SAME type overlap (annotation issue)': 10, 'event not describable: only a rare event type recorded': 4, 'two different events only partly overlap': 4, 'clip covers only the null step': 2, 'placement would cut the event or leave its share': 1}
+  event position in clip, by fifth: [131, 135, 156, 140, 108]
+  clips with two findings at the same moment: 45
+  clip length, with an event mean 13.8  median 13.5  range 5.0-20.0 min
+  clip length, clean         mean 13.5  median 14.4  range 5.1-19.9 min
+  clips sharing footage with another clip: 0
+
+
+positives (something recorded)    670  (74%)
+negatives (nothing recorded)      236  (26%)   <- the invention test
+events covered                    670
+events per positive record: {1: 670}
+
+by event type:
+  Thermal injury         11
+  Bleeding               593
+  Ischemic injury        5
+  Mechanical injury      106
+
+by grade:
+  Bleeding               grade 1    190
+  Bleeding               grade 2    276
+  Bleeding               grade 3     89
+  Bleeding               grade 4     27
+  Bleeding               grade 5     11
+  Ischemic injury        grade 1      4
+  Ischemic injury        grade 2      1
+  Mechanical injury      grade 1     41
+  Mechanical injury      grade 2      4
+  Mechanical injury      grade 3     50
+  Mechanical injury      grade 4      7
+  Mechanical injury      grade 5      4
+  Thermal injury         grade 1      1
+  Thermal injury         grade 3      9
+  Thermal injury         grade 4      1
+
+distinct question strings: 556 of 906
+videos covered: 140
+
+GUESSING BASELINE: 74%  -- always answering 'something went wrong'
+  Detecting whether anything happened is the first half of the
+  task; naming the step, type and grade is the second, and no
+  blind strategy touches that at all.
+
+==============================================================================
+
+BBP01  trocar placement through crura dissection  [Thermal injury g3]
+  Q: You are going over this clip of a gastric bypass, covering trocar placement through crura dissection, with a surgical trainee. Is there a moment worth stopping on because an intraoperative adverse event occurred? If so, say when in the clip it happened and how serious it was.
+  facts:
+    - During crura dissection: a thermal injury, described as superficial penetration of vital tissue. In this clip it runs from 19:15-19:16, about 2 seconds.
+
+BBP01  crura dissection through vertical stapling  [Bleeding g2, Ischemic injury g2]
+  Q: In this clip of a gastric bypass, covering crura dissection through vertical stapling, did anything go wrong that a trainee should learn from? Name the event, the time in the clip it spans, and how serious it was.
+  facts:
+    - During retrogastric dissection and vertical stapling: a bleeding event, where a low amount of blood was lost, and at the same moment an ischemic injury, described as a sign of permanent tissue ischemia. In this clip both run from 3:01-3:27, about 27 seconds.
+
+BBP01  vertical stapling through gastrojejunal stapling  [Bleeding g1]
+  Q: Debriefing a trainee on this clip of a gastric bypass, covering vertical stapling through gastrojejunal stapling: was any intraoperative adverse event recorded? If so, give when in the clip it happened and how serious it was.
+  facts:
+    - During vertical stapling: a bleeding event, where a very low amount of blood was lost. In this clip it runs from 0:54-1:17, about 24 seconds.
+
+BBP01  gastrojejunal stapling through alimentary limb measurement  [Bleeding g2]
+  Q: In this clip of a gastric bypass, covering gastrojejunal stapling through alimentary limb measurement, did anything go wrong that a trainee should learn from? Name the event, the time in the clip it spans, and how serious it was.
+  facts:
+    - During gastrojejunal defect closing: a bleeding event, where a low amount of blood was lost. In this clip it runs from 7:36-7:48, about 13 seconds.
+
+BBP01  alimentary limb measurement through jejunojejunal defect closing  [Bleeding g1]
+  Q: As the supervising surgeon reviewing this clip of a gastric bypass, covering alimentary limb measurement through jejunojejunal defect closing, with a trainee, point out any intraoperative adverse event: what it was, when in the clip it occurred, and how serious it was.
+  facts:
+    - During jejunojejunal defect closing: a bleeding event, where a very low amount of blood was lost. In this clip it runs from 8:12-8:18, about 7 seconds.
+
+BBP01  jejunojejunal defect closing through trocar removal  [Thermal injury g3]
+  Q: You are going over this clip of a gastric bypass, covering jejunojejunal defect closing through trocar removal, with a surgical trainee. Is there a moment worth stopping on because an intraoperative adverse event occurred? If so, say when in the clip it happened and how serious it was.
+  facts:
+    - During jejunojejunal defect closing: a thermal injury, described as superficial penetration of vital tissue. In this clip it runs from 6:48-7:01, about 14 seconds.
+
+(no model called -- pass --generate for answers)
+SLURM ASSIGNED GPUS 0,1,2,3
+using GPUs: [0,1,2,3]
+
+=== generating ===
+templates validated against all 46 step labels
+
+906 clip-review questions built: 670 with one event, 236 clean
+  refused: {'no 5 minutes of footage without another event': 47, 'two events of the SAME type overlap (annotation issue)': 10, 'event not describable: only a rare event type recorded': 4, 'two different events only partly overlap': 4, 'clip covers only the null step': 2, 'placement would cut the event or leave its share': 1}
+  event position in clip, by fifth: [131, 135, 156, 140, 108]
+  clips with two findings at the same moment: 45
+  clip length, with an event mean 13.8  median 13.5  range 5.0-20.0 min
+  clip length, clean         mean 13.5  median 14.4  range 5.1-19.9 min
+  clips sharing footage with another clip: 0
+
+
+positives (something recorded)    670  (74%)
+negatives (nothing recorded)      236  (26%)   <- the invention test
+events covered                    670
+events per positive record: {1: 670}
+
+by event type:
+  Thermal injury         11
+  Bleeding               593
+  Ischemic injury        5
+  Mechanical injury      106
+
+by grade:
+  Bleeding               grade 1    190
+  Bleeding               grade 2    276
+  Bleeding               grade 3     89
+  Bleeding               grade 4     27
+  Bleeding               grade 5     11
+  Ischemic injury        grade 1      4
+  Ischemic injury        grade 2      1
+  Mechanical injury      grade 1     41
+  Mechanical injury      grade 2      4
+  Mechanical injury      grade 3     50
+  Mechanical injury      grade 4      7
+  Mechanical injury      grade 5      4
+  Thermal injury         grade 1      1
+  Thermal injury         grade 3      9
+  Thermal injury         grade 4      1
+
+distinct question strings: 556 of 906
+videos covered: 140
+
+GUESSING BASELINE: 74%  -- always answering 'something went wrong'
+  Detecting whether anything happened is the first half of the
+  task; naming the step, type and grade is the second, and no
+  blind strategy touches that at all.
+--shard 3/8: 113 of 906 records (84 with an event, 29 clean), 102 videos
+
+system prompt: /mnt/meg/paneric/surgcoach/Prompts_And_Pipeline/system-prompt-multibypass.md (9379 chars)
+loading processor for Qwen/Qwen3.6-35B-A3B
+loading model with AutoModelForImageTextToText
+model loaded: <class 'transformers.models.qwen3_5_moe.modeling_qwen3_5_moe.Qwen3_5MoeForConditionalGeneration'>
+device map devices: ['0', '1', '2', '3']
+  [1/113] BBP01 vertical stapling thro Blee/g1              valid
+  [2/113] BBP02 irrigation aspiration  Blee/g1              valid
+  [3/113] BBP03 jejunojejunal defect c Blee/g1, Mech/g1     valid
+  [4/113] BBP05 His angle dissection t Blee/g3              valid
+  [5/113] BBP06 His angle dissection t Blee/g1              valid
+  [6/113] BBP07 gastrojejunal stapling Blee/g1, Ther/g4     valid
+  [7/113] BBP09 His angle dissection t Blee/g1              valid
+  [8/113] BBP10 jejunojejunal defect c clean                valid
+  [9/113] BBP12 alimentary limb openin Blee/g2              valid
+  [10/113] BBP13 gastrojejunal defect c Blee/g1, Mech/g3     valid
+  [11/113] BBP15 cavity exploration thr Blee/g1, Mech/g3     valid
+  [12/113] BBP16 retrogastric dissectio Blee/g2              valid
+  [13/113] BBP18 cavity exploration thr Blee/g1              valid
+  [14/113] BBP19 cavity exploration thr Blee/g4, Mech/g3     valid
+  [15/113] BBP20 trocar placement throu Blee/g2              valid
+  [16/113] BBP20 gastrojejunal defect c clean                valid
+  [17/113] BBP22 gastrojejunal defect c Blee/g4              valid
+  [18/113] BBP24 gastrojejunal defect c clean                valid
+  [19/113] BBP27 cavity exploration thr Blee/g2, Mech/g3     valid
+  [20/113] BBP28 mesenteric opening thr Blee/g1, Mech/g3     valid
+  [21/113] BBP30 gastrojejunal defect c Mech/g4              valid
+  [22/113] BBP31 gastrojejunal defect c Blee/g3              valid
+  [23/113] BBP33 trocar placement throu Blee/g3              valid
+  [24/113] BBP34 biliary limb measureme Blee/g3              valid
+  [25/113] BBP35 jejunojejunal stapling clean                valid
+  [26/113] BBP37 jejunojejunal stapling clean                valid
+  [27/113] BBP39 Treitz angle identific Mech/g5              valid
+  [28/113] BBP41 trocar placement throu Blee/g2              valid
+  [29/113] BBP42 gastrojejunal defect c Mech/g5              valid
+  [30/113] BBP44 gastrojejunal defect c Blee/g1              valid
+  [31/113] BBP45 alimentary limb measur Mech/g3              valid
+  [32/113] BBP46 calibration and mesent Mech/g3              valid
+  [33/113] BBP48 retractor placement th clean                valid
+  [34/113] BBP49 biliary limb opening t clean                valid
+  [35/113] BBP51 His angle dissection   Blee/g5              valid
+  [36/113] BBP52 jejunojejunal defect c Mech/g4              valid
+  [37/113] BBP54 retrogastric dissectio clean                valid
+  [38/113] BBP56 visual assessment thro Blee/g5              valid
+  [39/113] BBP57 jejunojejunal defect c Blee/g2              valid
+  [40/113] BBP58 jejunojejunal defect c Blee/g1              valid
+  [41/113] BBP60 Treitz angle identific Blee/g1              valid
+  [42/113] BBP62 trocar placement throu Blee/g3              valid
+  [43/113] BBP64 retrogastric dissectio Blee/g4              valid
+  [44/113] BBP66 His angle dissection t Blee/g1              valid
+  [45/113] BBP68 retrogastric dissectio Blee/g5              valid
+  [46/113] BBP69 jejunojejunal defect c clean                valid
+  [47/113] SBP01 gastric opening throug Mech/g1              valid
+  [48/113] SBP02 gastrojejunal defect c clean                valid
+  [49/113] SBP03 omental section throug clean                valid
+  [50/113] SBP04 jejunojejunal stapling Blee/g2              valid
+  [51/113] SBP06 omental section throug Blee/g1              valid
+  [52/113] SBP08 jejunum opening throug Blee/g2              valid
+  [53/113] SBP09 adhesiolysis and troca clean                valid
+  [54/113] SBP10 mesenteric defect expo clean                valid
+  [55/113] SBP12 cavity exploration thr Blee/g2              valid
+  [56/113] SBP13 visual assessment thro Blee/g2              valid
+  [57/113] SBP15 crura dissection throu Blee/g2              valid
+  [58/113] SBP16 adhesiolysis through o Blee/g2              valid
+  [59/113] SBP17 retractor placement an Blee/g1              valid
+  [60/113] SBP18 cavity exploration thr Blee/g2              valid
+  [61/113] SBP18 jejunojejunal anastomo clean                valid
+  [62/113] SBP20 cavity exploration thr Blee/g2              valid
+  [63/113] SBP20 gastrojejunal defect c clean                valid
+  [64/113] SBP21 alimentary limb measur Mech/g3              valid
+  [65/113] SBP22 horizontal stapling th Blee/g1              valid
+  [66/113] SBP23 vertical stapling thro Blee/g1              valid
+  [67/113] SBP24 omental section throug Blee/g2              valid
+  [68/113] SBP25 gastric opening throug Blee/g2              valid
+  [69/113] SBP26 retrogastric dissectio clean                valid
+  [70/113] SBP27 biliary limb opening t Blee/g3              valid
+  [71/113] SBP29 retractor placement th Blee/g2              valid
+  [72/113] SBP29 biliary limb opening t clean                valid
+  [73/113] SBP31 jejunojejunal defect c Blee/g2              valid
+  [74/113] SBP32 gastrojejunal defect c Blee/g3              valid
+  [75/113] SBP33 gastrojejunal defect c Blee/g1              valid
+  [76/113] SBP34 retrogastric dissectio Blee/g4              valid
+  [77/113] SBP34 jejunojejunal stapling clean                valid
+  [78/113] SBP35 mesenteric defect clos Blee/g2              valid
+  [79/113] SBP36 gastrojejunal defect c Mech/g1              valid
+  [80/113] SBP37 gastrojejunal defect c Mech/g1              valid
+  [81/113] SBP38 mesenteric defect expo Blee/g1              valid
+  [82/113] SBP39 vertical stapling thro clean                valid
+  [83/113] SBP41 omental section throug Blee/g1              valid
+  [84/113] SBP42 crura dissection throu Blee/g2              valid
+  [85/113] SBP42 gastrojejunal defect c clean                valid
+  [86/113] SBP43 gastrojejunal stapling Blee/g2              valid
+  [87/113] SBP44 His angle dissection t Blee/g1              valid
+  [88/113] SBP45 crura dissection throu Blee/g1              valid
+  [89/113] SBP45 gastrojejunal defect c clean                valid
+  [90/113] SBP46 gastrojejunal stapling Blee/g4              valid
+  [91/113] SBP47 vertical stapling thro Blee/g1              valid
+  [92/113] SBP48 cavity exploration thr Blee/g3              valid
+  [93/113] SBP49 His angle dissection t Blee/g1              valid
+  [94/113] SBP50 vertical stapling thro Blee/g3              valid
+  [95/113] SBP50 visual assessment and  clean                valid
+  [96/113] SBP52 His angle dissection t Blee/g1              valid
+  [97/113] SBP52 gastrojejunal defect c clean                valid
+  [98/113] SBP54 retractor placement th Blee/g2              valid
+  [99/113] SBP54 Petersen space closing clean                valid
+  [100/113] SBP56 gastrojejunal defect c Ther/g3              valid
+  [101/113] SBP57 jejunojejunal defect c clean                valid
+  [102/113] SBP59 cavity exploration thr Blee/g1              valid
+  [103/113] SBP59 mesenteric defect clos Blee/g2              valid
+  [104/113] SBP60 gastrojejunal defect c Mech/g1              valid
+  [105/113] SBP61 retrogastric dissectio clean                valid
+  [106/113] SBP62 gastrojejunal defect c clean                valid
+  [107/113] SBP63 jejunojejunal defect c clean                valid
+  [108/113] SBP65 jejunojejunal defect c Blee/g1              valid
+  [109/113] SBP66 trocar placement throu clean                valid
+  [110/113] SBP67 retrogastric dissectio Blee/g1              valid
+  [111/113] SBP68 gastrojejunal defect c Blee/g2              valid
+  [112/113] SBP69 omental section throug Blee/g1              valid
+  [113/113] SBP70 vertical stapling thro Blee/g1              valid
+
+wrote /mnt/meg/paneric/surgcoach/outputs/multibypass_qa_35602/qa_records.jsonl
+
+done. three things to check first, in this order:
+
+1. Did any answer print a NUMBER instead of describing the severity?
+   The grade is the encoding, not the finding.
+     grep -oiE 'grade [0-9]|severity [0-9]|level [0-9]|score of [0-9]' \
+       /mnt/meg/paneric/surgcoach/outputs/multibypass_qa_35602/qa_records.jsonl | sort | uniq -c
+
+2. Did any answer claim the event was RESOLVED? Nothing records that --
+   the rectified column is empty on all 708 bleeding events.
+     grep -oiE 'controlled|stopped|repaired|resolved|achieved h(a)?emostasis|secured' \
+       /mnt/meg/paneric/surgcoach/outputs/multibypass_qa_35602/qa_records.jsonl | sort | uniq -c
+
+3. Did any answer invent a consequence to the patient?
+     grep -oiE 'transfusion|recovery|postoperative|outcome|blood loss of' \
+       /mnt/meg/paneric/surgcoach/outputs/multibypass_qa_35602/qa_records.jsonl | sort | uniq -c

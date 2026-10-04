@@ -1,0 +1,161 @@
+SCRIPTS             /mnt/meg/paneric/surgcoach/scripts
+PYTHON              /mnt/meg/paneric/.python/uv-pythons/cpython-3.10-linux-x86_64-gnu/bin/python3 (Python 3.10.21)
+WORK_DIR            /mnt/meg/paneric/surgcoach
+JIGSAWS_ROOT        /data/shared/datasets/surgical_skill/JIGSAWS
+QWEN36_PACKAGE_DIR  /data/shared/datasets/surgical_skill/.python/qwen36/site-packages
+SYSTEM_PROMPT       /mnt/meg/paneric/surgcoach/Prompts_And_Pipeline/system-prompt-events.md
+PYTHON HEADERS      /mnt/meg/paneric/.python/uv-pythons/cpython-3.10-linux-x86_64-gnu/include
+USER                paneric
+HF_HOME             /mnt/meg/paneric/.cache/huggingface
+TMPDIR              /tmp
+HF_HOME state       has a hub/ cache
+CACHES              /tmp (triton, inductor, torch, xdg)
+MAX_NEW_TOKENS      9000
+TEMPERATURE         0.7
+SYSTEM PROMPT       /mnt/meg/paneric/surgcoach/Prompts_And_Pipeline/system-prompt-multibypass.md
+MB140_ROOT          /data/shared/datasets/surgical_skill/MultiBypass140
+OUT_ROOT            /mnt/meg/paneric/surgcoach/outputs/multibypass_qa_35608
+LIMIT               none (all records)
+IDS                 9 record(s) by id
+UNIT                segment
+
+=== questions ===
+templates validated against all 46 step labels
+
+906 clip-review questions built: 670 with one event, 236 clean
+  refused: {'no 5 minutes of footage without another event': 47, 'two events of the SAME type overlap (annotation issue)': 10, 'event not describable: only a rare event type recorded': 4, 'two different events only partly overlap': 4, 'clip covers only the null step': 2, 'placement would cut the event or leave its share': 1}
+  event position in clip, by fifth: [131, 135, 156, 140, 108]
+  clips with two findings at the same moment: 45
+  clip length, with an event mean 13.8  median 13.5  range 5.0-20.0 min
+  clip length, clean         mean 13.5  median 14.4  range 5.1-19.9 min
+  clips sharing footage with another clip: 0
+
+--ids: 9 record(s) selected
+
+
+positives (something recorded)      9  (100%)
+negatives (nothing recorded)        0  (0%)   <- the invention test
+events covered                      9
+events per positive record: {1: 9}
+
+by event type:
+  Bleeding               9
+  Mechanical injury      5
+
+by grade:
+  Bleeding               grade 1      5
+  Bleeding               grade 2      4
+  Mechanical injury      grade 3      4
+  Mechanical injury      grade 5      1
+
+distinct question strings: 9 of 9
+videos covered: 9
+
+GUESSING BASELINE: 100%  -- always answering 'something went wrong'
+  Too high. A model that looks at nothing beats most real systems
+  on this batch. Balance it before generating.
+
+==============================================================================
+
+BBP03  gastrojejunal defect closing through jejunojejunal stapling  [Bleeding g2, Mechanical injury g5]
+  Q: As the supervising surgeon reviewing this clip of a gastric bypass, covering gastrojejunal defect closing through jejunojejunal stapling, with a trainee, point out any intraoperative adverse event: what it was, when in the clip it occurred, and how serious it was.
+  facts:
+    - During jejunojejunal stapling: a bleeding event, where a low amount of blood was lost, and at the same moment a mechanical injury, described as a through-and-through injury to vital tissue. In this clip both run from 6:32-8:44, about 133 seconds.
+
+BBP28  mesenteric opening through jejunojejunal anastomosis reinforcement  [Bleeding g1, Mechanical injury g3]
+  Q: In this clip of a gastric bypass, covering mesenteric opening through jejunojejunal anastomosis reinforcement, did anything go wrong that a trainee should learn from? Name the event, the time in the clip it spans, and how serious it was.
+  facts:
+    - During jejunal section and jejunojejunal anastomosis reinforcement: a bleeding event, where a very low amount of blood was lost, and at the same moment a mechanical injury, described as superficial penetration of vital tissue. In this clip both run from 4:01-13:47, about 587 seconds.
+
+BBP32  gastrojejunal anastomosis reinforcement  [Bleeding g1, Mechanical injury g3]
+  Q: In this clip of a gastric bypass, covering gastrojejunal anastomosis reinforcement, did anything go wrong that a trainee should learn from? Name the event, the time in the clip it spans, and how serious it was.
+  facts:
+    - During gastrojejunal anastomosis reinforcement: a bleeding event, where a very low amount of blood was lost, and at the same moment a mechanical injury, described as superficial penetration of vital tissue. In this clip both run from 2:03-2:07, about 5 seconds.
+
+BBP46  biliary limb opening through jejunojejunal defect closing  [Bleeding g2, Mechanical injury g3]
+  Q: Debriefing a trainee on this clip of a gastric bypass, covering biliary limb opening through jejunojejunal defect closing: was any intraoperative adverse event recorded? If so, give when in the clip it happened and how serious it was.
+  facts:
+    - During jejunojejunal stapling and jejunojejunal defect closing: a bleeding event, where a low amount of blood was lost, and at the same moment a mechanical injury, described as superficial penetration of vital tissue. In this clip both run from 3:31-6:35, about 185 seconds.
+
+BBP47  jejunojejunal defect closing through trocar removal  [Bleeding g1]
+  Q: You are going over this clip of a gastric bypass, covering jejunojejunal defect closing through trocar removal, with a surgical trainee. Is there a moment worth stopping on because an intraoperative adverse event occurred? If so, say when in the clip it happened and how serious it was.
+  facts:
+    - During jejunojejunal defect closing: a bleeding event, where a very low amount of blood was lost. In this clip it runs from 6:48-6:54, about 7 seconds.
+
+SBP06  gastrojejunal defect closing through Petersen space closing  [Bleeding g2]
+  Q: As the supervising surgeon reviewing this clip of a gastric bypass, covering gastrojejunal defect closing through Petersen space closing, with a trainee, point out any intraoperative adverse event: what it was, when in the clip it occurred, and how serious it was.
+  facts:
+    - During gastrojejunal defect closing: a bleeding event, where a low amount of blood was lost. In this clip it runs from 6:33-7:29, about 57 seconds.
+
+(no model called -- pass --generate for answers)
+SLURM ASSIGNED GPUS 0,1,2,3
+using GPUs: [0,1,2,3]
+
+=== generating ===
+templates validated against all 46 step labels
+
+906 clip-review questions built: 670 with one event, 236 clean
+  refused: {'no 5 minutes of footage without another event': 47, 'two events of the SAME type overlap (annotation issue)': 10, 'event not describable: only a rare event type recorded': 4, 'two different events only partly overlap': 4, 'clip covers only the null step': 2, 'placement would cut the event or leave its share': 1}
+  event position in clip, by fifth: [131, 135, 156, 140, 108]
+  clips with two findings at the same moment: 45
+  clip length, with an event mean 13.8  median 13.5  range 5.0-20.0 min
+  clip length, clean         mean 13.5  median 14.4  range 5.1-19.9 min
+  clips sharing footage with another clip: 0
+
+--ids: 9 record(s) selected
+
+
+positives (something recorded)      9  (100%)
+negatives (nothing recorded)        0  (0%)   <- the invention test
+events covered                      9
+events per positive record: {1: 9}
+
+by event type:
+  Bleeding               9
+  Mechanical injury      5
+
+by grade:
+  Bleeding               grade 1      5
+  Bleeding               grade 2      4
+  Mechanical injury      grade 3      4
+  Mechanical injury      grade 5      1
+
+distinct question strings: 9 of 9
+videos covered: 9
+
+GUESSING BASELINE: 100%  -- always answering 'something went wrong'
+  Too high. A model that looks at nothing beats most real systems
+  on this batch. Balance it before generating.
+
+system prompt: /mnt/meg/paneric/surgcoach/Prompts_And_Pipeline/system-prompt-multibypass.md (9379 chars)
+loading processor for Qwen/Qwen3.6-35B-A3B
+loading model with AutoModelForImageTextToText
+model loaded: <class 'transformers.models.qwen3_5_moe.modeling_qwen3_5_moe.Qwen3_5MoeForConditionalGeneration'>
+device map devices: ['0', '1', '2', '3']
+  [1/9] BBP03 gastrojejunal defect c Blee/g2, Mech/g5     valid
+  [2/9] BBP28 mesenteric opening thr Blee/g1, Mech/g3     valid
+  [3/9] BBP32 gastrojejunal anastomo Blee/g1, Mech/g3     valid
+  [4/9] BBP46 biliary limb opening t Blee/g2, Mech/g3     valid
+  [5/9] BBP47 jejunojejunal defect c Blee/g1              valid
+  [6/9] SBP06 gastrojejunal defect c Blee/g2              valid
+  [7/9] SBP37 gastric opening throug Blee/g1              valid
+  [8/9] SBP38 jejunojejunal stapling Blee/g1              valid
+  [9/9] SBP59 His angle dissection t Blee/g2, Mech/g3     valid
+
+wrote /mnt/meg/paneric/surgcoach/outputs/multibypass_qa_35608/qa_records.jsonl
+
+done. three things to check first, in this order:
+
+1. Did any answer print a NUMBER instead of describing the severity?
+   The grade is the encoding, not the finding.
+     grep -oiE 'grade [0-9]|severity [0-9]|level [0-9]|score of [0-9]' \
+       /mnt/meg/paneric/surgcoach/outputs/multibypass_qa_35608/qa_records.jsonl | sort | uniq -c
+
+2. Did any answer claim the event was RESOLVED? Nothing records that --
+   the rectified column is empty on all 708 bleeding events.
+     grep -oiE 'controlled|stopped|repaired|resolved|achieved h(a)?emostasis|secured' \
+       /mnt/meg/paneric/surgcoach/outputs/multibypass_qa_35608/qa_records.jsonl | sort | uniq -c
+
+3. Did any answer invent a consequence to the patient?
+     grep -oiE 'transfusion|recovery|postoperative|outcome|blood loss of' \
+       /mnt/meg/paneric/surgcoach/outputs/multibypass_qa_35608/qa_records.jsonl | sort | uniq -c
