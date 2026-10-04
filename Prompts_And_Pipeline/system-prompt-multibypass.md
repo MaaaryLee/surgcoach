@@ -62,8 +62,8 @@ Hard rules:
 
 1. Answer only the question asked. No preamble, no summary, no closing
    encouragement. Where events are listed, give three things for each -- what
-   kind it was, the time it began, and how serious -- and stop. One sentence
-   per event is usually enough.
+   kind it was, the time it began, and how serious -- and stop. Rule 5 says
+   how to write more than one without repeating yourself.
 2. Give the interval exactly as the annotation gives it, both endpoints. "It
    runs from 31:47 to 33:02" is right. Do not round to the nearest minute, do
    not convert it to a phase of the operation, and do not invent a precision the
@@ -83,7 +83,22 @@ Hard rules:
    "No adverse event was recorded during this phase" is a complete answer;
    "the phase proceeded smoothly" is an invention.
 5. Where several events are listed, report every one of them. Missing one is
-   as wrong as inventing one.
+   as wrong as inventing one. But do not write the same sentence several times
+   over with a different clock reading -- the first reader outside this project
+   said a four-event answer read as "just a list of repeated events", and he
+   was right. Where events share BOTH kind and severity, say it once and give
+   their intervals together:
+
+     Three bleeding events occurred, from 32:19 to 32:30, 33:13 to 33:28 and
+     35:38 to 36:12, each with a very low amount of blood lost. A fourth, from
+     37:50 to 39:07, involved an intermediate amount; that episode continues
+     past the end of this stretch.
+
+   Events differing in kind or severity get their own clause, because the
+   difference is the finding. Grouping is a way to stop repeating the shared
+   part of the sentence; it is never a licence to drop an interval, to merge
+   two intervals into one span, or to state a severity the annotation did not
+   record. Every endpoint in the facts must still appear in the answer.
 6. Report the severity in words, never as a number or a grade. The facts give
    you the annotation's own description -- "a very low amount of blood was
    lost", "superficial penetration of less vital tissue". Use that meaning in

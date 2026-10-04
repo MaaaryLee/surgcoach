@@ -14,6 +14,14 @@
 #   LIMIT=20 sbatch scripts/run_multibypass_qa.sbatch     # a sample across grades
 #   BALANCE=50 sbatch scripts/run_multibypass_qa.sbatch   # cap per type/grade
 #
+# Splitting one batch across several short jobs, which is how to get past a busy
+# queue -- Slurm will backfill a 2h job into a gap it will not give an 8h one:
+#   for i in 1 2 3 4; do
+#     LIMIT=80 SHARD=$i/4 sbatch --time=2:00:00 scripts/run_multibypass_qa.sbatch
+#   done
+# Every shard makes the same selection and takes every nth record of it, so the
+# four output directories reassemble into exactly the batch one job would give.
+#
 # This job exists because the generator needs torch, and torch on this cluster lives
 # in a shared site-packages directory that cluster_env_event_qa.sh puts on PYTHONPATH.
 # Running the generator on the login node fails at `import torch` after building all
@@ -82,6 +90,26 @@ if [ -n "${LIMIT:-}" ]; then
 else
   echo "LIMIT               none (all records)"
 fi
+if [ -n "${IDS:-}" ]; then
+  ARGS+=(--ids "$IDS")
+  echo "IDS                 $(echo "$IDS" | tr ',' '\n' | grep -c .) record(s) by id"
+fi
+if [ -n "${VIDEOS:-}" ]; then
+  ARGS+=(--videos "$VIDEOS")
+  echo "VIDEOS              $VIDEOS (every clip, in order)"
+fi
+if [ -n "${UNIT:-}" ]; then
+  ARGS+=(--unit "$UNIT")
+  echo "UNIT                $UNIT"
+fi
+if [ -n "${SHARD:-}" ]; then
+  ARGS+=(--shard "$SHARD")
+  echo "SHARD               $SHARD of the selected batch"
+fi
+if [ -n "${MULTI_ONLY:-}" ]; then
+  ARGS+=(--multi-only)
+  echo "MULTI_ONLY          only records with two or more events, plus clean ones"
+fi
 if [ -n "${BALANCE:-}" ]; then
   ARGS+=(--balance "$BALANCE")
   echo "BALANCE             at most $BALANCE per type/grade"
@@ -114,11 +142,22 @@ FREE_MB="${FREE_MB:-2000}"
 
 # Neither cluster isolates GPUs between jobs: another user's process can occupy one
 # Slurm handed us, which makes accelerate offload layers to CPU and then OOM mid-run.
+#
+# But only ever among the GPUs SLURM ASSIGNED. The scan below used to pick any free
+# card on the node, which is how two jobs that started in the same second on
+# sunflower's node001 (35572, 35573) both took GPUs 0-3 -- Slurm had given the second
+# one 4-7 -- and both died loading the model. nvidia-smi sees all 8 cards on these
+# nodes, so "free" is not "ours". A busy assigned card is waited for, not swapped.
+GIVEN="${SLURM_STEP_GPUS:-${SLURM_JOB_GPUS:-${CUDA_VISIBLE_DEVICES:-}}}"
+export CUDA_DEVICE_ORDER=PCI_BUS_ID   # so CUDA numbers the cards the way nvidia-smi does
+echo "SLURM ASSIGNED GPUS ${GIVEN:-<none reported; scanning all>}"
 NUM_FREE=0
 FREE_GPUS=""
 for attempt in $(seq 1 "${GPU_WAIT_TRIES:-60}"); do
   FREE_GPUS=$(nvidia-smi --query-gpu=index,memory.used --format=csv,noheader,nounits \
-              | awk -F', ' -v lim="$FREE_MB" '$2 < lim {print $1}' | paste -sd, -)
+              | awk -F', ' -v lim="$FREE_MB" -v given="$GIVEN" '
+                  BEGIN { n = split(given, g, ","); for (i = 1; i <= n; i++) ok[g[i]] = 1 }
+                  $2 < lim && (n == 0 || ($1 in ok)) { print $1 }' | paste -sd, -)
   NUM_FREE=$(echo "$FREE_GPUS" | tr ',' '\n' | grep -c . || true)
   if [ "$NUM_FREE" -ge "${MIN_FREE_GPUS:-3}" ]; then break; fi
   echo "poll $attempt/${GPU_WAIT_TRIES:-60}: only $NUM_FREE free GPUs (<${MIN_FREE_GPUS:-3}); sleeping 300s"

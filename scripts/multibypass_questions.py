@@ -98,6 +98,25 @@ USER_PROMPT = (
     "{guidance}\n"
 )
 
+# The step and phase units ask about "one phase" of the operation, and that opening
+# line is wrong for a clip that spans several steps. Same instructions otherwise.
+SEGMENT_USER_PROMPT = (
+    "A question about one clip, between 5 and 20 minutes long, cut from a recorded "
+    "laparoscopic gastric bypass operation. No frames are attached. All times are "
+    "in the clip's own time: the clip starts at 0:00.\n\n"
+    "What the annotation records for that clip. The question asks whether "
+    "anything went wrong and deliberately withholds the answer, so this is yours "
+    "to report:\n"
+    "{facts}\n\n"
+    "The question (copy it verbatim into the question field):\n{question}\n\n"
+    "Answer it in the third person. The surgeon is being described, not addressed, "
+    "so \"you\" and \"your\" must not appear. Where something was recorded, report "
+    "the severity in words using the annotation's own meaning, never a number or a "
+    "grade, and say nothing about whether it was controlled or repaired -- nothing "
+    "records that. Where nothing was recorded, say so plainly and stop.\n\n"
+    "{guidance}\n"
+)
+
 # How the answer opens, assigned per record rather than offered as a list
 # (rule 4.1): the model answers one record at a time and cannot see that every other
 # answer reached for the same phrasing, so a choice it cannot observe the
@@ -112,7 +131,12 @@ USER_PROMPT = (
 OPENINGS = (
     "Open with what kind of event it was.",
     "Open by naming the step, then say what happened and how serious it was.",
-    "Open with the event itself as the subject -- \"The bleeding\", \"The injury\".",
+    # Was 'The bleeding', 'The injury'. Four answers in the full run (10/4) took the
+    # example literally and wrote "The injury occurred, described as superficial
+    # penetration of vital tissue" -- wording that fits a thermal injury as well as
+    # a mechanical one, so the answer no longer said which it was.
+    "Open with the event itself as the subject, named in full -- \"The bleeding "
+    "event\", \"The mechanical injury\", \"The thermal injury\".",
     "Do not name the surgeon anywhere in the answer; make the event or the step the "
     "subject of every clause.",
 )
@@ -135,7 +159,40 @@ SEVERITY = {
         "4": "deep penetration of vital tissue",
         "5": "a through-and-through injury to vital tissue",
     },
+    # Thermal and ischemic wording, verbatim from Table 1 of the dataset authors'
+    # own paper (Analyzing the impact of surgical technique on iAEs in LRYGB,
+    # PMC11870895), which prints the SEVERE index (Jung et al., Ann Surg 2020).
+    # Thermal file levels ARE SEVERE grades: the label columns run 1-5, and the
+    # levels used (1, 3, 4) sit at the centres the paper's Table 2 puts them.
+    "Thermal injury": {
+        "1": "superficial penetration of less vital tissue",
+        "2": "deep penetration of less vital tissue, or of an organ or tissue "
+             "subjected to planned resection",
+        "3": "superficial penetration of vital tissue",
+        "4": "deep penetration of vital tissue, to the level of the muscularis or "
+             "parenchyma",
+        "5": "a through-and-through injury to a hollow organ, or a deeper "
+             "parenchymal injury to a solid organ",
+    },
+    # Ischemic file levels are NOT SEVERE grades. SEVERE defines only grade 3
+    # (indeterminate) and grade 5 (permanent); the label columns are levels 0-2 with
+    # 0 never used. The mapping is from the paper's Table 2, which counts grade 3 as
+    # Strasbourg 1 / Bern 4 and grade 5 as Bern 1 -- exactly the files' level 1 and
+    # level 2 counts, per centre, once identical-span pairs are counted once.
+    "Ischemic injury": {
+        "1": "a sign of ischemia with indeterminate nature",
+        "2": "a sign of permanent tissue ischemia",
+    },
 }
+
+# File level -> published SEVERE grade, where they differ. Kept in the grounding so
+# a downstream user of the records sees the scale's own number, not the file's.
+SEVERE_GRADE = {"Ischemic injury": {"1": "3", "2": "5"}}
+
+# The types the clip unit describes. Insufficient anastomosis closure is left out:
+# SEVERE gives it one grade, "all insufficient closure of anastomosis", so there is
+# no severity to report, and the answer template's severity clause would be empty.
+SEGMENT_TYPES = ("Bleeding", "Mechanical injury", "Thermal injury", "Ischemic injury")
 
 # Eponyms. Mechanical prettifying lowercases these, and "the surgeon was his angle
 # dissection" does not just read badly -- it turns the angle of His, a named landmark
@@ -196,6 +253,44 @@ STEP_TEMPLATES = [
 
 MIN_RUN_SECONDS = 30
 
+# --- segment unit -----------------------------------------------------------------
+# Gedas, 9/17: "format/process the videos such that we could still include a
+# reasonably long ~5-20min video segment that contains only a single clue." Measured
+# before building: 617 of the 658 describable events can be isolated in a clip of at
+# least 5 minutes with no other event of ANY kind inside it; only 41 are lost to a
+# neighbour within reach.
+SEG_MIN_S = 300
+SEG_MAX_S = 1200
+# The event is kept this far from either edge of the clip when there is room. A clue
+# in the first second of a clip is technically inside it and useless as a search task.
+SEG_EDGE_S = 15
+
+# Coaching-framed, per Yulu: paraphrase the QUESTION toward coaching rather than
+# asking the answer for advice. Nothing in these labels records what should have been
+# done differently, so an answer that coached would be inventing; a question that
+# frames the clip as something reviewed with a trainee costs nothing in grounding.
+#
+# The question names the steps the CLIP covers, never the step the event is in.
+# Naming the event's step would tell a video model where to look, which is the one
+# thing a single-clue search task must not give away. The clip-level span is what
+# keeps the question strings distinct across 600+ records; four bare templates would
+# put us back at a ceiling of four questions.
+SEG_TEMPLATES = [
+    "You are going over this clip of a gastric bypass, {span}, "
+    "with a surgical trainee. Is there a moment worth stopping on because an "
+    "intraoperative adverse event occurred? If so, say when in the clip it happened "
+    "and how serious it was.",
+    "As the supervising surgeon reviewing this clip of a gastric bypass, {span}, "
+    "with a trainee, point out any intraoperative adverse event: what it was, when "
+    "in the clip it occurred, and how serious it was.",
+    "In this clip of a gastric bypass, {span}, did anything go "
+    "wrong that a trainee should learn from? Name the event, the time in the clip "
+    "it spans, and how serious it was.",
+    "Debriefing a trainee on this clip of a gastric bypass, {span}: was any "
+    "intraoperative adverse event recorded? If so, give when in the clip it "
+    "happened and how serious it was.",
+]
+
 TEMPLATES = [
     "Go through the {phase} phase of this gastric bypass. Did anything go wrong? "
     "If so, say what, during which step, and how serious.",
@@ -217,7 +312,14 @@ LEGAL_BEFORE = (" during ", " in the ", " the ", " after ", " before ",
                 # as in "the surgeon was adhesiolysis".
                 " between ", " and ", " of ", " performed ")
 
-KIND_WORD = {"Bleeding": "bleeding event", "Mechanical injury": "mechanical injury"}
+KIND_WORD = {"Bleeding": "bleeding event", "Mechanical injury": "mechanical injury",
+             "Thermal injury": "thermal injury", "Ischemic injury": "ischemic injury"}
+
+
+def a_kind(ty: str) -> str:
+    """'a bleeding event', 'an ischemic injury'."""
+    w = KIND_WORD[ty]
+    return ("an " if w[0] in "aeiou" else "a ") + w
 
 # How each type's severity wording attaches to the sentence. The SEVERE index phrases
 # are not the same grammatical shape: bleeding grades are CLAUSES ("a low amount of
@@ -225,7 +327,8 @@ KIND_WORD = {"Bleeding": "bleeding event", "Mechanical injury": "mechanical inju
 # single connector produced "A mechanical injury, where a full-thickness injury."
 # Rule 2.5 says validate against every label, not one convenient example -- and it
 # applies to the answer wording, not only to the question templates.
-SEVERITY_JOIN = {"Bleeding": "where", "Mechanical injury": "described as"}
+SEVERITY_JOIN = {"Bleeding": "where", "Mechanical injury": "described as",
+                 "Thermal injury": "described as", "Ischemic injury": "described as"}
 
 # Below this, a "phase" is a boundary artefact between two real ones rather than
 # something the surgeon performed, and asking what went wrong during it is asking
@@ -594,6 +697,287 @@ def build_steps(root: str = ROOT) -> tuple[list[dict], dict[str, int]]:
     return out, refused
 
 
+def _span_phrase(labels: list, step_names: dict) -> str | None:
+    """How the question names what a clip covers, from its step labels in time order."""
+    names: list[str] = []
+    for lab in labels:
+        n = step_phrase(step_names.get(lab, f"step {lab}"))
+        if n != NULL_STEP and n not in names:
+            names.append(n)
+    if not names:
+        return None
+    if len(names) == 1:
+        return f"covering {names[0]}"
+    if len(names) == 2:
+        return f"covering {names[0]} and {names[1]}"
+    return f"covering {names[0]} through {names[-1]}"
+
+
+def build_segments(root: str = ROOT) -> tuple[list[dict], dict[str, int]]:
+    """Clips of 5-20 minutes laid end to end, each holding one clue or none.
+
+    Rules, in the order they were set:
+
+    - ONE CLUE (Gedas, 9/17). A clip holds one recorded moment or nothing. Isolation
+      is checked against EVERY event in the video, including the rare types and the
+      ones we cannot describe: a clip that also held an undescribed thermal injury
+      would have a second, unreported clue, and no checker could see it.
+    - NO SHARED FOOTAGE (Yulu, 9/23). No two questions may cover the same seconds.
+      The first version padded each event independently, and 965 of its 1,202 clips
+      overlapped another -- 145 pairs with the same error type -- so one stretch of
+      video could sit in a training question and an eval question at once. Now the
+      free footage between two neighbouring events is split down the middle, each
+      clip takes up to 20 minutes of its own share, and clean clips are cut only
+      from footage no event clip claimed.
+    - DIFFERENT ERRORS MAY SHARE A MOMENT (Yulu, 9/23). A bleed and a mechanical
+      injury annotated on identical seconds are one moment with two findings, and
+      become one clip. Two events of the SAME type overlapping is an annotation
+      problem, not a moment, and is refused and counted for him.
+
+    Times are rebased to the clip: a model watching a 12-minute clip cannot be asked
+    to report 46:58 in a recording it never sees. Taking each clip's whole share
+    places the event wherever the neighbouring gaps put it, which measured flat by
+    fifths ([106, 136, 140, 130, 108] over 620 clips) -- no position prior to learn.
+    """
+    vids = load_iae(root)
+    _phase_names, step_names = load_names(root)
+    out: list[dict] = []
+    refused: dict[str, int] = {}
+
+    def refuse(why: str) -> None:
+        refused[why] = refused.get(why, 0) + 1
+
+    def between(seed: str, lo: int, hi: int, salt: str) -> int:
+        return lo + pick(seed, hi - lo + 1, salt) if hi > lo else lo
+
+    for vid, (centre, rows) in sorted(vids.items()):
+        step_at = {r.get("Original_frame_id"): r.get("Step_gt") for r in rows
+                   if r.get("Original_frame_id") is not None}
+        if not step_at:
+            continue
+        dur = max(step_at)
+        evs = sorted((e for e in build_events(rows).values()
+                      if e["start_s"] is not None), key=lambda e: e["start_s"])
+
+        def labels(a: int, b: int) -> list:
+            seq = []
+            for t in range(a, b + 1):
+                lab = step_at.get(t)
+                if lab is not None and (not seq or seq[-1] != lab):
+                    seq.append(lab)
+            return seq
+
+        def record(seed, ws, we, moment, facts, guidance, summary) -> bool:
+            span = _span_phrase(labels(ws, we), step_names)
+            if span is None:
+                refuse("clip covers only the null step")
+                return False
+            L = we - ws + 1
+            # No clip length in the question (Yulu, 9/23): "Just in this clip of xxx."
+            q = SEG_TEMPLATES[pick(seed, len(SEG_TEMPLATES), "template")].format(
+                span=span)
+            out.append({
+                "video": vid, "centre": centre,
+                "event_id": f"{vid}_clip{ws}_{we}",
+                "kind": "segment_review",
+                "question": q, "facts": facts, "guidance": guidance,
+                "grounding": {
+                    "phase_name": span.replace("covering ", "", 1),
+                    "phase_id": ws,
+                    "clip_start_s": ws, "clip_end_s": we, "clip_seconds": L,
+                    "phase_start_s": ws, "phase_end_s": we,
+                    "events": summary, "has_event": bool(summary),
+                    "n_events": 1 if summary else 0, "n_findings": len(summary),
+                    "moment": ("both" if len(summary) > 1 else
+                               "single" if summary else None),
+                    # Midpoint, not start: a long event can only START early in a
+                    # short clip, so start position leans early even when placement
+                    # is fair. The midpoint is what a position prior would exploit.
+                    "event_position": (round(((moment[0] + moment[1]) / 2 - ws) / L, 3)
+                                       if moment else None),
+                    "source": "MultiBypass140 IAE labels",
+                },
+            })
+            return True
+
+        # ---- blocks: every stretch of seconds covered by any event, merged
+        blocks: list[list] = []
+        for e in evs:
+            if blocks and e["start_s"] <= blocks[-1][1]:
+                blocks[-1][1] = max(blocks[-1][1], e["end_s"])
+                blocks[-1][2].append(e)
+            else:
+                blocks.append([e["start_s"], e["end_s"], [e]])
+
+        def classify(b) -> list[str] | None:
+            """The finding types if the block can be a question, else None.
+
+            One moment per clip: a single event, or two DIFFERENT types annotated on
+            identical seconds (Yulu, 9/23). Every type flagged on the block must be
+            one we can describe -- an event flagged bleeding and anastomotic leak is
+            not a bleed with the leak left out.
+            """
+            m = b[2]
+            if len(m) > 2:
+                refuse("more than two events overlap")
+                return None
+            kinds = {t for e in m for t in e["types"]}
+            if len(m) == 2:
+                if len(kinds) == 1:
+                    refuse("two events of the SAME type overlap (annotation issue)")
+                    return None
+                if len({(e["start_s"], e["end_s"]) for e in m}) != 1:
+                    refuse("two different events only partly overlap")
+                    return None
+            else:
+                why = usable(m[0], SEGMENT_TYPES)
+                if why:
+                    refuse(f"event not describable: "
+                           f"{'overlaps another event' if why.startswith('overlaps') else why}")
+                    return None
+            if kinds - set(SEGMENT_TYPES):
+                refuse("carries a type with no severity to report "
+                       "(insufficient anastomosis closure)")
+                return None
+            # The flags are per frame, so both events of a pair carry both types'
+            # grades; read each off by type name, where it is unambiguous.
+            sev = m[0].get("severity", {})
+            found = [t for t in SEGMENT_TYPES if t in kinds]
+            if any(t not in sev or sev[t] not in SEVERITY[t] for t in found):
+                refuse("a grade outside the published scale")
+                return None
+            return found
+
+        found = [classify(b) for b in blocks]
+        claimed: list[tuple[int, int]] = []
+
+        def need(i: int) -> int:
+            return max(SEG_MIN_S, blocks[i][1] - blocks[i][0] + 1 + 2 * SEG_EDGE_S)
+
+        def room_after(i: int) -> int:
+            nxt = blocks[i + 1][0] - 1 if i + 1 < len(blocks) else dur
+            return nxt - blocks[i][1]
+
+        # ---- one clip per question block, inside its own share of the footage.
+        # The share used to end at the midpoint of the gap to the next question.
+        # That cost clips: a bleed hemmed in on its left could need 4 of a gap's
+        # 6 minutes and got 3. Now each share first covers what this clip needs to
+        # reach 5 minutes, leaves the next clip what IT needs, and only then meets
+        # in the middle. Where both cannot be met, the earlier one keeps its clip.
+        free_from = 0
+        for i, b in enumerate(blocks):
+            if not found[i]:
+                continue
+            lo = max(free_from, blocks[i - 1][1] + 1 if i else 0)
+            gap_end = b[1] + room_after(i)
+            if gap_end - lo + 1 < need(i):
+                refuse("no 5 minutes of footage without another event")
+                continue
+            hi_min = max(lo + need(i) - 1, b[1] + min(SEG_EDGE_S, room_after(i)))
+            hi = gap_end
+            j = i + 1
+            if j < len(blocks) and found[j]:
+                nb = blocks[j]
+                fits = (nb[0] - b[1] - 1) + (nb[1] - nb[0] + 1) + room_after(j) >= need(j)
+                if fits:
+                    keep = max(0, need(j) - (nb[1] - nb[0] + 1) - room_after(j))
+                    mid = (b[1] + nb[0]) // 2
+                    hi = min(max(mid, hi_min), max(hi_min, nb[0] - 1 - keep))
+            share, span_s = hi - lo + 1, b[1] - b[0] + 1
+            free_from = hi + 1
+            ev = b[2][0]
+            seed = f"{vid}|{ev['event_id']}"
+            L = min(share, SEG_MAX_S)
+            a = max(lo, b[1] + SEG_EDGE_S - L + 1)
+            z = min(b[0] - SEG_EDGE_S, hi - L + 1)
+            if a > z:
+                a, z = max(lo, b[1] - L + 1), min(b[0], hi - L + 1)
+            ws = between(seed, a, z, "offset")
+            we = ws + L - 1
+            if not (lo <= ws and we <= hi and ws <= b[0] and b[1] <= we):
+                refuse("placement would cut the event or leave its share")
+                continue
+            rs, re_ = b[0] - ws, b[1] - ws
+            where = _span_phrase(labels(b[0], b[1]), step_names)
+            where = where.replace("covering ", "during ", 1) if where else "in this clip"
+            Where = where[0].upper() + where[1:]
+            summary, parts = [], []
+            for ty in found[i]:
+                grade = ev["severity"][ty]
+                means = SEVERITY[ty][grade]
+                worst = " at its worst" if ev.get("severity_varied", {}).get(ty) else ""
+                parts.append(f"{a_kind(ty)}, {SEVERITY_JOIN[ty]}{worst} {means}")
+                summary.append({
+                    "step": where.replace("during ", "", 1),
+                    "interval": interval(rs, re_), "started_at": clock(rs),
+                    "event_type": ty, "severity": grade,
+                    "severe_grade": SEVERE_GRADE.get(ty, {}).get(grade, grade),
+                    "severity_means": means,
+                    "severity_varied": bool(ev.get("severity_varied", {}).get(ty)),
+                    "seconds_inside": ev["duration_s"], "partial": False,
+                    "extends_before": False, "extends_after": False,
+                    "duration_s": ev["duration_s"], "start_s": rs, "end_s": re_,
+                    "abs_start_s": b[0], "abs_end_s": b[1]})
+            # No "No other adverse event is recorded in the clip" line: both pilots
+            # echoed it back as "...during this phase", borrowing the system prompt's
+            # word. The guidance already says to report this and nothing else.
+            if len(parts) > 1:
+                facts = (f"- {Where}: {parts[0]}, and at the same moment {parts[1]}. "
+                         f"In this clip both run from {interval(rs, re_)}, about "
+                         f"{ev['duration_s']} seconds.")
+                lead = ("Report both findings above and nothing else. They are one "
+                        "moment in the clip, recorded as two kinds of event: give "
+                        "each kind and how serious it was, and THE INTERVAL they "
+                        "share as start-end in the clip's own time, once. ")
+            else:
+                facts = (f"- {Where}: {parts[0]}. In this clip it runs from "
+                         f"{interval(rs, re_)}, about {ev['duration_s']} seconds.")
+                lead = ("Report the one finding above and nothing else. Give what "
+                        "kind of event it was, THE INTERVAL it occupies as start-end "
+                        "in the clip's own time, and how serious it was in the terms "
+                        "the annotation uses. ")
+            guidance = (
+                lead + "Use the severity wording precisely -- if it says less vital "
+                "tissue, say less vital tissue, because dropping that word loses the "
+                "distinction between one grade and another. Keep every part of it, "
+                "including anything after a comma: ', at the level of a needle poke' "
+                "is part of the recorded grade, not decoration. Do not give a number or "
+                "a grade. Do not add an intensity word the annotation does not use, "
+                "such as severe or minimal. Do not say why it happened, whether it "
+                "was controlled, or what should have been done. Name each kind of "
+                "event in full -- mechanical injury, thermal injury -- never just "
+                "'the injury': the severity wording alone can fit more than one "
+                "kind. The steps named above are steps; do not call them phases. "
+                + OPENINGS[pick(seed, len(OPENINGS), "opening")])
+            if record(seed, ws, we, (b[0], b[1]), facts, guidance, summary):
+                claimed.append((ws, we))
+
+        # ---- clean clips: tiled end to end from footage nothing else uses
+        taken = sorted([(b[0], b[1]) for b in blocks] + claimed)
+        cursor = 0
+        for s, e in taken + [(dur + 1, dur + 1)]:
+            free = s - cursor
+            if free >= SEG_MIN_S:
+                k = max(1, -(-free // SEG_MAX_S))
+                piece = free // k
+                if piece < SEG_MIN_S:
+                    k = free // SEG_MIN_S
+                    piece = free // k
+                for j in range(k):
+                    ws = cursor + j * piece
+                    record(f"{vid}|clean|{ws}", ws, ws + piece - 1, None,
+                           "- No intraoperative adverse event is recorded anywhere "
+                           "in this clip.",
+                           "Nothing was recorded here. Say so in one sentence, "
+                           "calling it this clip, and stop. Do not manufacture a "
+                           "fault. Do not manufacture a merit either: no recorded "
+                           "event means nobody wrote down a problem, not that the "
+                           "clip shows good technique or went smoothly in any way "
+                           "you could see.", [])
+            cursor = max(cursor, e + 1)
+    return out, refused
+
+
 def build(root: str = ROOT) -> tuple[list[dict], dict[str, int]]:
     """One record per (video, phase): what went wrong there, or nothing."""
     vids = load_iae(root)
@@ -728,7 +1112,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--root", default=ROOT)
-    ap.add_argument("--unit", choices=["step", "phase"], default="step",
+    ap.add_argument("--unit", choices=["step", "phase", "segment"], default="step",
                     help="step: one record per uniquely-addressable stretch of a "
                          "single step -- 805 positives and 806 distinct addresses. "
                          "phase: the older unit, 446 positives and only 12 "
@@ -741,6 +1125,24 @@ def main() -> int:
     ap.add_argument("--questions-only", action="store_true",
                     help="build and print the questions and facts; call no model")
     ap.add_argument("--limit", type=int, default=0)
+    ap.add_argument("--videos", default="", metavar="ID,ID,...",
+                    help="keep EVERY record from these videos, in video and time "
+                         "order, instead of a spread sample -- to show how whole "
+                         "recordings are cut. Not combinable with --limit.")
+    ap.add_argument("--ids", default="", metavar="QA_ID,...",
+                    help="keep only these records (qa_id as written in qa_records.jsonl), "
+                         "to regenerate a handful without rerunning a batch")
+    ap.add_argument("--shard", default="", metavar="i/n",
+                    help="run only shard i of n of the selected batch, so one "
+                         "batch can be split across several short jobs. The "
+                         "selection is identical in every shard; only the slice "
+                         "differs, so the shards reassemble into one batch.")
+    ap.add_argument("--multi-only", action="store_true",
+                    help="keep only records with more than one recorded event "
+                         "(plus the clean ones, so the invention test survives). "
+                         "78 records of 636 have two or more, so a normal sample "
+                         "of 12 contains one or two and proves nothing about how "
+                         "several events are written up.")
     ap.add_argument("--balance", type=float, default=0, metavar="RATIO",
                     help="keep at most RATIO negatives per positive. Unbalanced, "
                          "negatives are ~79%% of the batch and a model scores that "
@@ -797,9 +1199,65 @@ def main() -> int:
             print(f"negatives sampled at {args.neg_per_pos} per positive: "
                   f"{keep} kept of {len(n_all)}")
         print(f"{len(qs)} step-review questions built\n")
+    elif args.unit == "segment":
+        qs, refused = build_segments(args.root)
+        pos_ = [q for q in qs if q["grounding"]["has_event"]]
+        print(f"{len(qs)} clip-review questions built: {len(pos_)} with one event, "
+              f"{len(qs) - len(pos_)} clean")
+        print("  refused:", dict(sorted(refused.items(), key=lambda kv: -kv[1])))
+        # Where the event sits in its clip, in fifths. A flat row is the point: a
+        # bunched one would mean a model can find the clue without looking.
+        fifths = collections.Counter(min(4, int(q["grounding"]["event_position"] * 5))
+                                     for q in pos_)
+        print("  event position in clip, by fifth:",
+              [fifths.get(k, 0) for k in range(5)])
+        both = sum(1 for q in pos_ if q["grounding"].get("moment") == "both")
+        print(f"  clips with two findings at the same moment: {both}")
+        # Yulu asked for these by name (9/23): average, median and range.
+        for label, grp in (("with an event", pos_),
+                           ("clean", [q for q in qs if not q["grounding"]["has_event"]])):
+            secs = sorted(q["grounding"]["clip_seconds"] for q in grp)
+            if secs:
+                print(f"  clip length, {label:<13s} mean {sum(secs) / len(secs) / 60:4.1f}"
+                      f"  median {secs[len(secs) // 2] / 60:4.1f}"
+                      f"  range {secs[0] / 60:.1f}-{secs[-1] / 60:.1f} min")
+        # Overlap is the rule this unit exists to enforce, so prove it on every build.
+        spans = collections.defaultdict(list)
+        for q in qs:
+            spans[q["video"]].append((q["grounding"]["clip_start_s"],
+                                      q["grounding"]["clip_end_s"]))
+        clash = sum(1 for v in spans.values() for (a, b), (c, d)
+                    in zip(sorted(v), sorted(v)[1:]) if c <= b)
+        print(f"  clips sharing footage with another clip: {clash}\n")
+        if clash:
+            print("OVERLAP FOUND -- refusing to continue.")
+            return 1
     else:
         qs, refused = build(args.root)
         print(f"{len(qs)} phase-review questions built\n")
+    if args.videos:
+        if args.limit:
+            print("--videos keeps every record of the named videos; drop --limit.")
+            return 1
+        want = [v.strip() for v in args.videos.split(",") if v.strip()]
+        missing = [v for v in want if v not in {q["video"] for q in qs}]
+        if missing:
+            print(f"--videos: no records for {', '.join(missing)}")
+            return 1
+        qs = [q for q in qs if q["video"] in want]
+        qs.sort(key=lambda q: (want.index(q["video"]),
+                               q["grounding"].get("clip_start_s",
+                                                  q["grounding"].get("phase_start_s", 0))))
+        print(f"--videos: every record from {len(want)} video(s), {len(qs)} in all\n")
+    if args.ids:
+        want = {x.strip() for x in args.ids.split(",") if x.strip()}
+        have = {f"mb140_{q['video']}_{q['event_id']}": q for q in qs}
+        missing = sorted(want - set(have))
+        if missing:
+            print(f"--ids: not in the pool: {', '.join(missing)}")
+            return 1
+        qs = [q for k, q in have.items() if k in want]
+        print(f"--ids: {len(qs)} record(s) selected\n")
     if args.balance:
         # Negatives outnumber positives roughly four to one, because most phases of
         # most operations pass without a recorded event. That ratio is a true
@@ -815,6 +1273,14 @@ def main() -> int:
         qs.sort(key=lambda q: (q["video"], q["grounding"]["phase_id"]))
         print(f"--balance {args.balance}: {len(p_all)} positives, {keep_n} negatives "
               f"of {len(n_all)} -> {len(qs)} records\n")
+
+    if args.multi_only:
+        before = sum(1 for q in qs if q["grounding"]["has_event"])
+        qs = [q for q in qs
+              if q["grounding"]["n_events"] > 1 or not q["grounding"]["has_event"]]
+        after = sum(1 for q in qs if q["grounding"]["has_event"])
+        print(f"--multi-only: {after} of {before} positives kept "
+              f"(clean records untouched)\n")
 
     pos = [q for q in qs if q["grounding"]["has_event"]]
     neg = [q for q in qs if not q["grounding"]["has_event"]]
@@ -884,10 +1350,27 @@ def main() -> int:
         bucket: dict[tuple, list] = collections.defaultdict(list)
         for q in qs:
             if q["grounding"]["has_event"]:
+                if q["grounding"].get("moment") == "both":
+                    bucket[("two findings at once", "")].append(q)
+                    continue
                 for e in q["grounding"]["events"][:1]:
                     bucket[(e["event_type"], e["severity"])].append(q)
-        per = max(1, (args.limit - want_neg) // max(len(bucket), 1))
-        picked = [x for b in bucket.values() for x in b[:per]]
+        if args.unit == "segment":
+            # Round-robin across type/grade buckets until the quota is full, in a
+            # hashed order inside each bucket. The fixed per-bucket cut used for the
+            # other units under-fills (12 asked, 10 positives) and, since the pool is
+            # sorted by video, took every pilot clip from Bern.
+            for k in bucket:
+                bucket[k].sort(key=lambda q: pick(q["event_id"], 10**9, "sample"))
+            quota, picked, rnd = args.limit - want_neg, [], 0
+            while len(picked) < quota and any(len(b) > rnd for b in bucket.values()):
+                for k in sorted(bucket):
+                    if len(bucket[k]) > rnd and len(picked) < quota:
+                        picked.append(bucket[k][rnd])
+                rnd += 1
+        else:
+            per = max(1, (args.limit - want_neg) // max(len(bucket), 1))
+            picked = [x for b in bucket.values() for x in b[:per]]
         negs = [q for q in qs if not q["grounding"]["has_event"]]
         step = max(1, len(negs) // want_neg)
         qs = (picked + negs[::step][:want_neg])[:args.limit]
@@ -895,6 +1378,27 @@ def main() -> int:
         n_neg = sum(1 for q in qs if not q["grounding"]["has_event"])
         print(f"\nsample of {len(qs)}: {len(qs) - n_neg} with a recorded event, "
               f"{n_neg} with none, across {len({q['video'] for q in qs})} videos")
+
+    if args.shard:
+        # Splits the SELECTION, never the pool. Every shard runs the same --limit
+        # sampling first and then takes every nth record of it, so the shards
+        # reassemble into exactly the batch a single job would have produced --
+        # no gaps, no duplicates. Sharding the pool instead would give each job
+        # its own stratified draw and the union would be four overlapping samples.
+        #
+        # Striding rather than slicing because the selection is sorted by video:
+        # a contiguous slice hands one shard every Bern case and another every
+        # Strasbourg one, so a shard that fails takes a whole centre with it.
+        i, n = (int(x) for x in args.shard.split("/"))
+        if not 1 <= i <= n:
+            print(f"--shard {args.shard}: i must be between 1 and n")
+            return 1
+        whole = len(qs)
+        qs = qs[i - 1::n]
+        n_neg = sum(1 for q in qs if not q["grounding"]["has_event"])
+        print(f"--shard {i}/{n}: {len(qs)} of {whole} records "
+              f"({len(qs) - n_neg} with an event, {n_neg} clean), "
+              f"{len({q['video'] for q in qs})} videos")
 
     system_prompt = extract_system_prompt(Path(args.system_prompt))
     print(f"\nsystem prompt: {args.system_prompt} ({len(system_prompt)} chars)")
@@ -910,8 +1414,9 @@ def main() -> int:
         qa, raw, attempts, errs = None, "", 0, []
         while attempts <= args.max_retries:
             attempts += 1
-            user = USER_PROMPT.format(question=q["question"], facts=q["facts"],
-                                      guidance=q["guidance"])
+            tpl = SEGMENT_USER_PROMPT if q["kind"] == "segment_review" else USER_PROMPT
+            user = tpl.format(question=q["question"], facts=q["facts"],
+                              guidance=q["guidance"])
             if args.backend == "ollama":
                 raw = generate_ollama(args.ollama_host, args.ollama_model,
                                       system_prompt, q["question"], q["facts"],
@@ -946,7 +1451,9 @@ def main() -> int:
             "trial_id": q["video"], "centre": q["centre"],
             "task": "LRYGB", "question_kind": q["kind"],
             "span": f"{g.get('phase_start_s')}-{g.get('phase_end_s')}s",
-            "generation_mode": "annotation_only_phase_review",
+            "generation_mode": ("annotation_only_segment_review"
+                                if q["kind"] == "segment_review"
+                                else "annotation_only_phase_review"),
             "answer_schema": "split", "grounding": q["grounding"],
             "facts_shown_to_model": q["facts"], "answer_guidance": q["guidance"],
             "qa": [qa] if qa else None, "validation_status": status,
