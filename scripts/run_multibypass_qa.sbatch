@@ -90,6 +90,10 @@ if [ -n "${LIMIT:-}" ]; then
 else
   echo "LIMIT               none (all records)"
 fi
+if [ -n "${BALANCED:-}" ]; then
+  ARGS+=(--balanced)
+  echo "BALANCED            locate set balanced by type and quarter of the video"
+fi
 if [ -n "${IDS:-}" ]; then
   ARGS+=(--ids "$IDS")
   echo "IDS                 $(echo "$IDS" | tr ',' '\n' | grep -c .) record(s) by id"

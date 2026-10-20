@@ -98,6 +98,133 @@ USER_PROMPT = (
     "{guidance}\n"
 )
 
+# --- transition unit ----------------------------------------------------------------
+# The coaching question this dataset can ground (meeting, 9/30): what the surgeon does
+# next, and when. The step labels record the next step and the second it begins, and
+# nothing about why or how well -- so the question names the step the clip opens on,
+# and the answer is the next step's name and start time. Measured over 4,100 step
+# changes, always naming the most common next step is right 61% of the time without
+# watching; the start time is what cannot be guessed, and is why it is asked for.
+TRANSITION_TEMPLATES = [
+    "You are watching this clip of a gastric bypass with a surgical trainee. At one "
+    "point the surgeon performs {step}. Which step does the surgeon move on to after "
+    "that, and at what point in the clip does it begin?",
+    "As the supervising surgeon reviewing this clip of a gastric bypass with a "
+    "trainee: once the surgeon has performed {step}, which step comes next, and when "
+    "in the clip does it start?",
+    "Walking a trainee through this clip of a gastric bypass: what does the surgeon "
+    "do after {step}, and when in the clip does that next step begin?",
+    "Debriefing a trainee on this clip of a gastric bypass: which step follows "
+    "{step}, and at what time in the clip does it start?",
+]
+
+# Full-sentence openings. The first set ("Open with the name of the next step",
+# "Open with the time") produced fragments in 6 of 12 pilot answers (job 35615):
+# "mesenteric opening begins at 9:01.", "0:36 in the clip, the surgeon moves on
+# to ...". Each now shows the whole sentence shape, and names the step the
+# question asked about, so the answer reads as a supervisor talking.
+TRANSITION_OPENINGS = (
+    "Start with \"After {x}, ...\" and make it one complete sentence.",
+    "Start with \"At <time>, ...\" -- the words, not a bare number -- and say the "
+    "surgeon finishes {x} and moves on to the next step.",
+    "Make the surgeon the subject: \"The surgeon finishes {x} and moves on to ...\".",
+)
+
+TRANSITION_USER_PROMPT = (
+    "A question about one clip, between 5 and 20 minutes long, cut from a recorded "
+    "laparoscopic gastric bypass operation. No frames are attached. All times are "
+    "in the clip's own time: the clip starts at 0:00.\n\n"
+    "What the annotation records for that clip:\n{facts}\n\n"
+    "The question (copy it verbatim into the question field):\n{question}\n\n"
+    "{guidance}\n"
+)
+
+# --- forecast unit ------------------------------------------------------------------
+# Yulu, 10/7: do not show the model the next step. The clip stops a few seconds before
+# it begins, so the answer cannot be recognised on screen and has to be predicted from
+# the operation so far. The question names no step -- naming the one the clip ends on
+# would make it a textbook quiz, 61% answerable without watching -- and asks no time,
+# because the next step is not in the clip.
+# Yulu, 10/9: drop "which stops at the end of a step" and the trainee framing --
+# "Based on the surgical progress shown, what step would you expect to follow?" is
+# enough. One template: the question carries no per-clip information by design, so
+# variants only varied the preamble.
+FORECAST_TEMPLATES = [
+    "Based on the surgical progress shown, what step would you expect to follow?",
+]
+
+# Yulu, 10/12: drop "After finishing jejunojejunal defect closing," -- the question
+# asks only what comes next, so the answer names only that. None of these openings
+# mentions the step the clip ends on.
+FORECAST_OPENINGS = (
+    "Start with \"Next, the surgeon ...\" and make it one complete sentence.",
+    "Start with \"The surgeon moves on to ...\".",
+    "Start with \"The next step is ...\".",
+)
+
+FORECAST_USER_PROMPT = (
+    "A question about one clip, between 5 and 20 minutes long, cut from a recorded "
+    "laparoscopic gastric bypass operation. No frames are attached. The clip stops "
+    "a few seconds before the next step begins, so the next step is not in it.\n\n"
+    "What the annotation records for that clip:\n{facts}\n\n"
+    "The question (copy it verbatim into the question field):\n{question}\n\n"
+    "{guidance}\n"
+)
+
+# Seconds cut before the next step begins. A step boundary placed a second or two
+# late in the annotation would otherwise leak the first frames of the answer.
+FORECAST_GAP_S = 5
+
+# --- locate unit ----------------------------------------------------------------------
+# VTS-shaped (Yulu, 10/12): one question about a WHOLE recording, answered by one
+# stretch of it. Five kinds, each with exactly one answer in its video. Times are
+# hours:minutes:seconds, since recordings run 37-178 minutes.
+LOCATE_TEMPLATES = {
+    "step": [
+        "Show the trainee where in this operation the surgeon performs {target}.",
+        "Where in this recording does the surgeon carry out {target}? Give the "
+        "time span.",
+        "A trainee wants to review {target}. When in this operation does the "
+        "surgeon perform it?",
+    ],
+    "phase": [
+        "When in this operation does the {target} phase take place?",
+        "Show the trainee where the {target} phase of this operation begins and "
+        "ends.",
+    ],
+    "event": [
+        "Where in this operation is there {target}? Show the trainee when it "
+        "happens.",
+        "When in this operation does {target} occur?",
+    ],
+    "first_bleed": [
+        "When does the first bleeding happen in this operation?",
+        "Show the trainee the first bleed in this operation, and when it happens.",
+    ],
+    "worst_bleed": [
+        "Show the trainee the most serious bleed in this operation.",
+        "Where in this operation is the most serious bleeding, and how serious is "
+        "it?",
+    ],
+}
+
+LOCATE_USER_PROMPT = (
+    "A question about one whole recorded laparoscopic gastric bypass operation. No "
+    "frames are attached. All times are in the recording's own time, as "
+    "hours:minutes:seconds.\n\n"
+    "What the annotation records:\n{facts}\n\n"
+    "The question (copy it verbatim into the question field):\n{question}\n\n"
+    "{guidance}\n"
+)
+
+
+def hms(seconds: int) -> str:
+    """1:03:36 -- a full recording runs up to three hours."""
+    h, r = divmod(int(seconds), 3600)
+    m, sec = divmod(r, 60)
+    return f"{h}:{m:02d}:{sec:02d}"
+
+
 # The step and phase units ask about "one phase" of the operation, and that opening
 # line is wrong for a clip that spans several steps. Same instructions otherwise.
 SEGMENT_USER_PROMPT = (
@@ -978,6 +1105,449 @@ def build_segments(root: str = ROOT) -> tuple[list[dict], dict[str, int]]:
     return out, refused
 
 
+# Clip length the transition unit tiles towards. Steps change about every 3 minutes,
+# so a clip this long holds several changes; the question names the one it is about.
+TRANSITION_TILE_S = 720
+
+
+def build_transitions(root: str = ROOT) -> tuple[list[dict], dict[str, int]]:
+    """One question per clip: what follows a named step, and when it begins.
+
+    The first version made each clip hold exactly one step change. Steps change about
+    every 3 minutes, so that left 314 clips, median 5.9 minutes, and 71% of their
+    answers guessable from the usual order of a bypass. Now the clips tile each video
+    end to end -- about 12 minutes each, never sharing footage -- and the question
+    names one step that happens INSIDE the clip and asks what follows it. A clip may
+    hold several changes; only one follows the named step, so there is still exactly
+    one answer, and a video model must first find that step to give it.
+
+    An anchor change X -> Y is usable only if: both are named steps of at least
+    MIN_RUN_SECONDS, Y begins the second X ends, X appears once in the clip (or
+    "after X" would have two answers), and the clip shows at least MIN_RUN_SECONDS
+    of each side of the change.
+    """
+    vids = load_iae(root)
+    _phase_names, step_names = load_names(root)
+    out: list[dict] = []
+    refused: dict[str, int] = {}
+
+    def refuse(why: str) -> None:
+        refused[why] = refused.get(why, 0) + 1
+
+    def name(lab) -> str:
+        return step_phrase(step_names.get(lab, f"step {lab}"))
+
+    clips = []
+    for vid, (centre, rows) in sorted(vids.items()):
+        secs = sorted((r["Original_frame_id"], r.get("Step_gt")) for r in rows
+                      if r.get("Original_frame_id") is not None)
+        if not secs:
+            continue
+        runs: list[list] = []
+        for t, lab in secs:
+            if runs and runs[-1][0] == lab and t == runs[-1][2] + 1:
+                runs[-1][2] = t
+            else:
+                runs.append([lab, t, t])
+        dur = secs[-1][0] + 1
+        k = max(1, -(-dur // TRANSITION_TILE_S))
+        size = dur // k
+        for j in range(k):
+            ws, we = j * size, (dur - 1 if j == k - 1 else (j + 1) * size - 1)
+            if we - ws + 1 < SEG_MIN_S:
+                refuse("tile under 5 minutes")
+                continue
+            inside = [r for r in runs if r[1] <= we and r[2] >= ws]
+            anchors = []
+            for i in range(len(runs) - 1):
+                a, b = runs[i], runs[i + 1]
+                t = b[1]
+                if not (ws < t <= we) or a[0] == b[0]:
+                    continue
+                if NULL_STEP in (name(a[0]), name(b[0])):
+                    continue
+                if min(a[2] - a[1], b[2] - b[1]) + 1 < MIN_RUN_SECONDS or b[1] != a[2] + 1:
+                    continue
+                if t - max(ws, a[1]) < MIN_RUN_SECONDS or min(we, b[2]) - t + 1 < MIN_RUN_SECONDS:
+                    continue
+                if sum(1 for r in inside if r[0] == a[0]) != 1:
+                    continue
+                anchors.append((a[0], b[0], t))
+            if not anchors:
+                refuse("no usable step change inside the clip")
+                continue
+            clips.append((vid, centre, ws, we, anchors))
+
+    # The usual next step for each step, from every usable change in the dataset.
+    pair = collections.Counter((X, Y) for c in clips for X, Y, _t in c[4])
+    first = collections.Counter(X for c in clips for X, _Y, _t in c[4])
+    usual = {}
+    for (X_, Y_), n in pair.items():
+        if n > pair.get((X_, usual.get(X_)), 0):
+            usual[X_] = Y_
+
+    for vid, centre, ws, we, anchors in clips:
+        seed = f"{vid}|tile|{ws}"
+        # The clip's least predictable change, so the step name is as little a
+        # matter of knowing the usual order as the clip allows; ties by hash.
+        X, Y, t = min(anchors, key=lambda c: (pair[(c[0], c[1])] / first[c[0]],
+                                              pick(f"{seed}|{c[2]}", 10**9, "anchor")))
+        L, rel = we - ws + 1, t - ws
+        x, y = name(X), name(Y)
+        q = TRANSITION_TEMPLATES[pick(seed, len(TRANSITION_TEMPLATES), "template")] \
+            .format(step=x)
+        facts = (f"- In this clip the surgeon performs {x}. At {clock(rel)} in this "
+                 f"clip, the surgeon moves on from it to {y}.")
+        guidance = (
+            f"Name the step that follows {x} as written above -- {y} -- and give "
+            f"the time it begins, {clock(rel)}, in the clip's own time. Say what the "
+            "surgeon did, never what the surgeon should do. Do not call the order "
+            "correct, standard or typical, do not explain why the surgeon moved on, "
+            "do not mention any other step in the clip, and do not judge how any "
+            "step was performed. "
+            + "Write one or two complete sentences, starting with a capital letter. "
+            + TRANSITION_OPENINGS[pick(seed, len(TRANSITION_OPENINGS), "opening")]
+            .format(x=x))
+        out.append({
+            "video": vid, "centre": centre,
+            "event_id": f"{vid}_tile{ws}_{we}",
+            "kind": "transition_review",
+            "question": q, "facts": facts, "guidance": guidance,
+            "grounding": {
+                "phase_name": f"{x} -> {y}", "phase_id": ws,
+                "clip_start_s": ws, "clip_end_s": we, "clip_seconds": L,
+                "phase_start_s": ws, "phase_end_s": we,
+                "step_before": x, "step_after": y,
+                "change_at": clock(rel), "change_at_s": rel, "change_abs_s": t,
+                "change_position": round(rel / L, 3),
+                "changes_in_clip": len(anchors),
+                "predictability": round(pair[(X, Y)] / first[X], 3),
+                "usual_next": name(usual[X]), "next_is_usual": Y == usual[X],
+                "events": [], "has_event": False, "n_events": 0, "n_findings": 0,
+                "source": "MultiBypass140 step labels",
+            },
+        })
+    return out, refused
+
+
+def build_forecasts(root: str = ROOT) -> tuple[list[dict], dict[str, int]]:
+    """One record per clip that stops just before a step change: what comes next?
+
+    Walking each video in order, a clip ends FORECAST_GAP_S seconds before a usable
+    step change and starts where the previous clip ended (at most SEG_MAX_S back), so
+    no two clips share footage and none shows the step it asks about. A change is
+    usable if both steps are named, both run at least MIN_RUN_SECONDS, the second
+    begins the second the first ends, and at least 5 minutes have passed since the
+    previous clip ended. The answer is the step that followed -- what this surgeon
+    did, which is the usual next step in 61% of the dataset and not in the rest.
+    """
+    vids = load_iae(root)
+    _phase_names, step_names = load_names(root)
+    out: list[dict] = []
+    refused: dict[str, int] = {}
+
+    def refuse(why: str) -> None:
+        refused[why] = refused.get(why, 0) + 1
+
+    def name(lab) -> str:
+        return step_phrase(step_names.get(lab, f"step {lab}"))
+
+    picked, every = [], []
+    for vid, (centre, rows) in sorted(vids.items()):
+        secs = sorted((r["Original_frame_id"], r.get("Step_gt")) for r in rows
+                      if r.get("Original_frame_id") is not None)
+        runs: list[list] = []
+        for t, lab in secs:
+            if runs and runs[-1][0] == lab and t == runs[-1][2] + 1:
+                runs[-1][2] = t
+            else:
+                runs.append([lab, t, t])
+        cursor = 0
+        for i in range(len(runs) - 1):
+            a, b = runs[i], runs[i + 1]
+            if a[0] == b[0]:
+                continue
+            if NULL_STEP in (name(a[0]), name(b[0])):
+                refuse("one side is the dataset's null step")
+                continue
+            if min(a[2] - a[1], b[2] - b[1]) + 1 < MIN_RUN_SECONDS or b[1] != a[2] + 1:
+                refuse(f"a step under {MIN_RUN_SECONDS}s, or unlabelled seconds between")
+                continue
+            every.append((a[0], b[0]))
+            we = b[1] - 1 - FORECAST_GAP_S
+            if we - cursor + 1 < SEG_MIN_S:
+                refuse("under 5 minutes since the previous clip ended")
+                continue
+            ws = max(cursor, we - SEG_MAX_S + 1)
+            picked.append((vid, centre, a[0], b[0], ws, we, b[1]))
+            cursor = b[1]
+
+    pair = collections.Counter(every)
+    first = collections.Counter(X for X, _ in every)
+    usual = {}
+    for (X_, Y_), n in pair.items():
+        if n > pair.get((X_, usual.get(X_)), 0):
+            usual[X_] = Y_
+
+    for vid, centre, X, Y, ws, we, t in picked:
+        seed = f"{vid}|next|{t}"
+        x, y = name(X), name(Y)
+        q = FORECAST_TEMPLATES[pick(seed, len(FORECAST_TEMPLATES), "template")]
+        # The step the clip ends on is kept in the grounding but not shown to the
+        # model: told it, the model put it in the answer ("After finishing ...").
+        facts = (f"- The step the surgeon performs next, which the clip does not "
+                 f"show, is {y}.")
+        guidance = (
+            f"Name the step the surgeon performs next as written above -- {y} -- "
+            "and nothing else: do not say what the surgeon was doing before. Say "
+            "what the surgeon does next, never what the surgeon should do; do not "
+            "call it the correct, usual or expected step, do not explain why, and "
+            "give no time -- the next step is not in the clip. Write one or two "
+            "complete sentences in the present tense, starting with a capital letter. "
+            + FORECAST_OPENINGS[pick(seed, len(FORECAST_OPENINGS), "opening")])
+        L = we - ws + 1
+        out.append({
+            "video": vid, "centre": centre,
+            "event_id": f"{vid}_next{t}_clip{ws}_{we}",
+            "kind": "forecast_review",
+            "question": q, "facts": facts, "guidance": guidance,
+            "grounding": {
+                "phase_name": f"{x} -> {y}", "phase_id": ws,
+                "clip_start_s": ws, "clip_end_s": we, "clip_seconds": L,
+                "phase_start_s": ws, "phase_end_s": we,
+                "step_before": x, "step_after": y,
+                "next_begins_abs_s": t, "hidden_gap_s": FORECAST_GAP_S,
+                "predictability": round(pair[(X, Y)] / first[X], 3),
+                "usual_next": name(usual[X]), "next_is_usual": Y == usual[X],
+                "events": [], "has_event": False, "n_events": 0, "n_findings": 0,
+                "source": "MultiBypass140 step labels",
+            },
+        })
+    return out, refused
+
+
+def build_locates(root: str = ROOT) -> tuple[list[dict], dict[str, int]]:
+    """Where in the whole recording: a step, a phase, or one adverse event.
+
+    Every kind is restricted to targets with exactly one answer in their video:
+    a step or phase that occurs as a single unbroken stretch (any second run of the
+    same label, however short, makes "where" ambiguous); an adverse event that is
+    the only one of its kind AND grade; the earliest bleed; and the bleed whose
+    grade is uniquely the highest. Uniqueness is checked against every event,
+    including the ones we cannot describe, and an event we cannot describe on its
+    own (overlapping another, or a type without published grade wording) is never
+    the target.
+    """
+    vids = load_iae(root)
+    phase_names, step_names = load_names(root)
+    out: list[dict] = []
+    refused: dict[str, int] = {}
+
+    def refuse(why: str) -> None:
+        refused[why] = refused.get(why, 0) + 1
+
+    def sname(lab) -> str:
+        return step_phrase(step_names.get(lab, f"step {lab}"))
+
+    def pname(lab) -> str:
+        return step_phrase(phase_names.get(lab, f"phase {lab}"))
+
+    def runs(rows, key):
+        r_: list[list] = []
+        for r in rows:
+            v, t = r.get(key), r["Original_frame_id"]
+            if r_ and r_[-1][0] == v and t == r_[-1][2] + 1:
+                r_[-1][2] = t
+            else:
+                r_.append([v, t, t])
+        return r_
+
+    for vid, (centre, rows) in sorted(vids.items()):
+        rows = sorted((r for r in rows if r.get("Original_frame_id") is not None),
+                      key=lambda r: r["Original_frame_id"])
+        if not rows:
+            continue
+        dur = rows[-1]["Original_frame_id"] + 1
+        step_at = {r["Original_frame_id"]: r.get("Step_gt") for r in rows}
+
+        def during(a, b) -> str:
+            seq = []
+            for t in range(a, b + 1):
+                lab = step_at.get(t)
+                if lab is not None and (not seq or seq[-1] != lab):
+                    seq.append(lab)
+            names = [n for n in dict.fromkeys(sname(x) for x in seq) if n != NULL_STEP]
+            if not names:
+                return "an unnamed step"
+            return names[0] if len(names) == 1 else ", then ".join(names)
+
+        def add(kind, target, a, b, facts, extra, summary_events, seed_tail):
+            seed = f"{vid}|locate|{kind}|{seed_tail}"
+            tpls = LOCATE_TEMPLATES[kind]
+            q = tpls[pick(seed, len(tpls), "template")].format(target=target)
+            guidance = (
+                f"Give the time span exactly as written above -- from {hms(a)} to "
+                f"{hms(b)} -- in the recording's own time. "
+                + extra +
+                "Do not say why anything happened, whether it was controlled, or "
+                "what should have been done, and do not judge how anything was "
+                "performed. Write one or two complete sentences in the present "
+                "tense, starting with a capital letter.")
+            out.append({
+                "video": vid, "centre": centre,
+                "event_id": f"{vid}_locate_{kind}_{a}_{b}",
+                "kind": "locate_review",
+                "question": q, "facts": facts, "guidance": guidance,
+                "grounding": {
+                    "locate_kind": kind, "target": target,
+                    "phase_name": f"{kind}: {target}", "phase_id": a,
+                    "clip_start_s": 0, "clip_end_s": dur - 1, "clip_seconds": dur,
+                    "phase_start_s": a, "phase_end_s": b,
+                    "span": f"{hms(a)}-{hms(b)}", "span_start": hms(a),
+                    "span_end": hms(b), "span_seconds": b - a + 1,
+                    "events": summary_events, "has_event": bool(summary_events),
+                    "n_events": len(summary_events), "n_findings": len(summary_events),
+                    "source": "MultiBypass140 phase, step and IAE labels",
+                },
+            })
+
+        # 1. steps and 2. phases that happen once, as one unbroken stretch
+        for key, kind, namer, floor in (("Step_gt", "step", sname, MIN_RUN_SECONDS),
+                                        ("Phase_gt", "phase", pname, 60)):
+            rr = runs(rows, key)
+            count = collections.Counter(r[0] for r in rr)
+            for lab, a, b in rr:
+                n = namer(lab)
+                if n == NULL_STEP or "null" in n.lower():
+                    continue
+                if count[lab] != 1:
+                    refuse(f"{kind} occurs more than once in its video")
+                    continue
+                if b - a + 1 < floor:
+                    refuse(f"{kind} shorter than {floor}s")
+                    continue
+                facts = (f"- {n[0].upper()}{n[1:]} is performed once in this "
+                         f"operation, from {hms(a)} to {hms(b)}." if kind == "step" else
+                         f"- The {n} phase of this operation runs from {hms(a)} to "
+                         f"{hms(b)}.")
+                extra = (f"Name the {'step' if kind == 'step' else 'phase'} exactly "
+                         f"as written -- {n}. ")
+                add(kind, n, a, b, facts, extra, [], f"{lab}")
+
+        # 3-5. adverse events
+        evs = sorted((e for e in build_events(rows).values() if e["start_s"] is not None),
+                     key=lambda e: e["start_s"])
+        def describable(e):
+            return usable(e, SEGMENT_TYPES) is None and not e.get("shares_frames")
+        def finding(e, ty):
+            g = e["severity"][ty]
+            return {"event_type": ty, "severity": g, "severity_means": SEVERITY[ty][g],
+                    "step": during(e["start_s"], e["end_s"]),
+                    "interval": f"{hms(e['start_s'])}-{hms(e['end_s'])}",
+                    "start_s": e["start_s"], "end_s": e["end_s"],
+                    "duration_s": e["duration_s"]}
+        def desc(ty, g, article=True):
+            kind = a_kind(ty) if article else KIND_WORD[ty]
+            return f"{kind} {SEVERITY_JOIN[ty]} {SEVERITY[ty][g]}"
+        def ev_facts(lead, e, ty, say_grade=True):
+            g = e["severity"][ty]
+            tail = f" It is {desc(ty, g)}." if say_grade else ""
+            return (f"- {lead} runs from {hms(e['start_s'])} to {hms(e['end_s'])}, "
+                    f"during {during(e['start_s'], e['end_s'])}.{tail}")
+        sev_extra = ("Name the kind of event and the step during which it happens, and "
+                     "say how serious it was in the annotation's own words, never as a "
+                     "number or grade. ")
+
+        kg = collections.Counter((t, e["severity"].get(t)) for e in evs for t in e["types"])
+        for e in evs:
+            tys = [t for t in e["types"] if t in SEGMENT_TYPES]
+            if len(e["types"]) != 1 or not tys or not describable(e):
+                continue
+            ty = tys[0]
+            if kg[(ty, e["severity"][ty])] != 1:
+                continue
+            add("event", desc(ty, e["severity"][ty]), e["start_s"], e["end_s"],
+                ev_facts(f"The only {desc(ty, e['severity'][ty], article=False)} in "
+                         f"this operation", e, ty, say_grade=False),
+                sev_extra, [finding(e, ty)], e["event_id"])
+
+        bleeds = [e for e in evs if "Bleeding" in e["types"]]
+        if bleeds:
+            b0 = bleeds[0]
+            if len(bleeds) > 1 and bleeds[1]["start_s"] == b0["start_s"]:
+                refuse("two bleeds start at the same second")
+            elif not describable(b0):
+                refuse("first bleed overlaps another event")
+            else:
+                add("first_bleed", "first bleed", b0["start_s"], b0["end_s"],
+                    ev_facts("The first bleeding event in this operation", b0,
+                             "Bleeding"), sev_extra, [finding(b0, "Bleeding")], "first")
+            graded = [e for e in bleeds if "Bleeding" in e.get("severity", {})]
+            if graded:
+                top = max(int(e["severity"]["Bleeding"]) for e in graded)
+                worst = [e for e in graded if int(e["severity"]["Bleeding"]) == top]
+                if len(worst) != 1:
+                    refuse("no single most serious bleed")
+                elif not describable(worst[0]):
+                    refuse("most serious bleed overlaps another event")
+                else:
+                    w = worst[0]
+                    add("worst_bleed", "most serious bleed", w["start_s"], w["end_s"],
+                        ev_facts("The most serious bleeding event in this operation",
+                                 w, "Bleeding"), sev_extra, [finding(w, "Bleeding")],
+                        "worst")
+    return out, refused
+
+
+def balance_locates(qs: list[dict]) -> list[dict]:
+    """The balanced locate set (Yulu, 10/13): equal numbers per quarter of the video,
+    and steps and phases held to 3x the most serious bleed.
+
+    Each question goes in the quarter of its recording holding the midpoint of its
+    answer. A type is capped by its thinnest quarter, so every quarter is equally
+    likely to hold the answer and "look near the start" is no shortcut. Steps and
+    phases are limited to three times the most-serious-bleed count per quarter, so
+    they do not swamp the error questions -- uncapped they were 90% of the pool.
+    Mechanical, thermal and ischemic injuries are too rare to split (40 in all) and
+    are kept whole. First-bleed questions are dropped: 105 of 124 fall in the first
+    quarter and none in the last, so they cannot be balanced and would teach the
+    very prior this removes.
+    """
+    def quarter(q):
+        g = q["grounding"]
+        return min(3, int(4 * ((g["phase_start_s"] + g["phase_end_s"]) / 2)
+                          / g["clip_seconds"]))
+
+    def bkind(q):
+        g = q["grounding"]
+        k = g["locate_kind"]
+        return k if k in ("step", "phase") else f"{k}:{g['events'][0]['event_type']}"
+
+    cells = collections.defaultdict(list)
+    for q in sorted(qs, key=lambda q: pick(q["event_id"], 10**9, "balance")):
+        cells[(bkind(q), quarter(q))].append(q)
+    thinnest = lambda k: min(len(cells[(k, i)]) for i in range(4))
+    worst = thinnest("worst_bleed:Bleeding")
+    cap = {"step": 3 * worst, "phase": 3 * worst,
+           "event:Bleeding": thinnest("event:Bleeding"),
+           "worst_bleed:Bleeding": worst}
+    keep_all = ("event:Mechanical injury", "event:Thermal injury",
+                "event:Ischemic injury")
+    out = []
+    for (k, i), items in sorted(cells.items()):
+        if k in keep_all:
+            out += items
+        elif k in cap:
+            # Distinct videos first, so one long recording cannot fill a cell.
+            seen, first, rest = set(), [], []
+            for q in items:
+                (rest if q["video"] in seen else first).append(q)
+                seen.add(q["video"])
+            out += (first + rest)[:cap[k]]
+    out.sort(key=lambda q: (q["video"], q["grounding"]["phase_start_s"]))
+    return out
+
+
 def build(root: str = ROOT) -> tuple[list[dict], dict[str, int]]:
     """One record per (video, phase): what went wrong there, or nothing."""
     vids = load_iae(root)
@@ -1112,7 +1682,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--root", default=ROOT)
-    ap.add_argument("--unit", choices=["step", "phase", "segment"], default="step",
+    ap.add_argument("--unit", choices=["step", "phase", "segment", "transition", "forecast", "locate"], default="step",
                     help="step: one record per uniquely-addressable stretch of a "
                          "single step -- 805 positives and 806 distinct addresses. "
                          "phase: the older unit, 446 positives and only 12 "
@@ -1129,6 +1699,9 @@ def main() -> int:
                     help="keep EVERY record from these videos, in video and time "
                          "order, instead of a spread sample -- to show how whole "
                          "recordings are cut. Not combinable with --limit.")
+    ap.add_argument("--balanced", action="store_true",
+                    help="locate unit: the balanced set -- equal per quarter of the "
+                         "video, steps and phases at 3x the most serious bleed")
     ap.add_argument("--ids", default="", metavar="QA_ID,...",
                     help="keep only these records (qa_id as written in qa_records.jsonl), "
                          "to regenerate a handful without rerunning a batch")
@@ -1199,6 +1772,39 @@ def main() -> int:
             print(f"negatives sampled at {args.neg_per_pos} per positive: "
                   f"{keep} kept of {len(n_all)}")
         print(f"{len(qs)} step-review questions built\n")
+    elif args.unit == "locate":
+        qs, refused = build_locates(args.root)
+        kinds = collections.Counter(q["grounding"]["locate_kind"] for q in qs)
+        print(f"{len(qs)} find-it-in-the-recording questions built: {dict(kinds)}")
+        print("  refused:", dict(sorted(refused.items(), key=lambda kv: -kv[1])))
+        for k in kinds:
+            sp = sorted(q["grounding"]["span_seconds"] for q in qs
+                        if q["grounding"]["locate_kind"] == k)
+            print(f"  {k:<12s} answer span median {sp[len(sp) // 2] / 60:.1f} min")
+        print(f"  distinct questions: {len({q['question'] for q in qs})} of {len(qs)}\n")
+    elif args.unit in ("transition", "forecast"):
+        qs, refused = (build_transitions if args.unit == "transition"
+                       else build_forecasts)(args.root)
+        print(f"{len(qs)} {'next-step' if args.unit == 'transition' else 'what-comes-next'}"
+              f" questions built")
+        print("  refused:", dict(sorted(refused.items(), key=lambda kv: -kv[1])))
+        if args.unit == "transition":
+            fifths = collections.Counter(min(4, int(q["grounding"]["change_position"] * 5))
+                                         for q in qs)
+            print("  change position in clip, by fifth:", [fifths.get(k, 0) for k in range(5)])
+        secs = sorted(q["grounding"]["clip_seconds"] for q in qs)
+        if secs:
+            print(f"  clip length: average {sum(secs) / len(secs) / 60:.1f}, median "
+                  f"{secs[len(secs) // 2] / 60:.1f}, range {secs[0] / 60:.1f}-"
+                  f"{secs[-1] / 60:.1f} min")
+            ps = [q["grounding"]["predictability"] for q in qs]
+            usual_ = sum(q["grounding"]["next_is_usual"] for q in qs)
+            print(f"  GUESSING BASELINE for the step name: {100 * usual_ / len(qs):.0f}% "
+                  f"(always naming the usual next step for the step the clip is on)")
+            print(f"  clips where the next step is NOT the usual one: "
+                  f"{len(qs) - usual_}")
+            print(f"  centres: {dict(collections.Counter(q['centre'] for q in qs))}")
+            print(f"  distinct questions: {len({q['question'] for q in qs})} of {len(qs)}\n")
     elif args.unit == "segment":
         qs, refused = build_segments(args.root)
         pos_ = [q for q in qs if q["grounding"]["has_event"]]
@@ -1249,6 +1855,22 @@ def main() -> int:
                                q["grounding"].get("clip_start_s",
                                                   q["grounding"].get("phase_start_s", 0))))
         print(f"--videos: every record from {len(want)} video(s), {len(qs)} in all\n")
+    if args.balanced:
+        if args.unit != "locate":
+            print("--balanced applies to --unit locate only")
+            return 1
+        qs = balance_locates(qs)
+        tab = collections.Counter()
+        for q in qs:
+            g = q["grounding"]; k = g["locate_kind"]
+            k = k if k in ("step", "phase") else f"{k}:{g['events'][0]['event_type']}"
+            mid = (g["phase_start_s"] + g["phase_end_s"]) / 2
+            tab[(k, min(3, int(4 * mid / g["clip_seconds"])))] += 1
+        print(f"--balanced: {len(qs)} questions")
+        for k in sorted({k for k, _ in tab}):
+            row = [tab[(k, i)] for i in range(4)]
+            print(f"  {k:<32s} {row}  = {sum(row)}")
+        print()
     if args.ids:
         want = {x.strip() for x in args.ids.split(",") if x.strip()}
         have = {f"mb140_{q['video']}_{q['event_id']}": q for q in qs}
@@ -1282,43 +1904,44 @@ def main() -> int:
         print(f"--multi-only: {after} of {before} positives kept "
               f"(clean records untouched)\n")
 
-    pos = [q for q in qs if q["grounding"]["has_event"]]
-    neg = [q for q in qs if not q["grounding"]["has_event"]]
-    print(f"\npositives (something recorded)  {len(pos):5d}  "
-          f"({100 * len(pos) / max(len(qs), 1):.0f}%)")
-    print(f"negatives (nothing recorded)    {len(neg):5d}  "
-          f"({100 * len(neg) / max(len(qs), 1):.0f}%)   <- the invention test")
-    print(f"events covered                  {sum(q['grounding']['n_events'] for q in qs):5d}")
-    per = collections.Counter(q["grounding"]["n_events"] for q in pos)
-    print(f"events per positive record: {dict(sorted(per.items()))}")
+    if args.unit not in ("transition", "forecast", "locate"):
+        pos = [q for q in qs if q["grounding"]["has_event"]]
+        neg = [q for q in qs if not q["grounding"]["has_event"]]
+        print(f"\npositives (something recorded)  {len(pos):5d}  "
+              f"({100 * len(pos) / max(len(qs), 1):.0f}%)")
+        print(f"negatives (nothing recorded)    {len(neg):5d}  "
+              f"({100 * len(neg) / max(len(qs), 1):.0f}%)   <- the invention test")
+        print(f"events covered                  {sum(q['grounding']['n_events'] for q in qs):5d}")
+        per = collections.Counter(q["grounding"]["n_events"] for q in pos)
+        print(f"events per positive record: {dict(sorted(per.items()))}")
 
-    print("\nby event type:")
-    for k, v in collections.Counter(
-            e["event_type"] for q in qs for e in q["grounding"]["events"]).items():
-        print(f"  {k:<22s} {v}")
-    print("\nby grade:")
-    g = collections.Counter((e["event_type"], e["severity"])
-                            for q in qs for e in q["grounding"]["events"])
-    for (ty, lv), n in sorted(g.items()):
-        print(f"  {ty:<22s} grade {lv}   {n:4d}")
+        print("\nby event type:")
+        for k, v in collections.Counter(
+                e["event_type"] for q in qs for e in q["grounding"]["events"]).items():
+            print(f"  {k:<22s} {v}")
+        print("\nby grade:")
+        g = collections.Counter((e["event_type"], e["severity"])
+                                for q in qs for e in q["grounding"]["events"])
+        for (ty, lv), n in sorted(g.items()):
+            print(f"  {ty:<22s} grade {lv}   {n:4d}")
 
-    print(f"\ndistinct question strings: {len({q['question'] for q in qs})} of {len(qs)}")
-    print(f"videos covered: {len({q['video'] for q in qs})}")
+        print(f"\ndistinct question strings: {len({q['question'] for q in qs})} of {len(qs)}")
+        print(f"videos covered: {len({q['video'] for q in qs})}")
 
-    # The number that decides whether the batch is worth generating. With negatives
-    # in the mix the blind strategy is to answer "nothing went wrong" every time.
-    if qs:
-        blind = max(len(pos), len(neg)) / len(qs)
-        which = "nothing went wrong" if len(neg) >= len(pos) else "something went wrong"
-        print(f"\nGUESSING BASELINE: {100 * blind:.0f}%  -- always answering "
-              f"{which!r}")
-        if blind > 0.8:
-            print("  Too high. A model that looks at nothing beats most real systems")
-            print("  on this batch. Balance it before generating.")
-        else:
-            print("  Detecting whether anything happened is the first half of the")
-            print("  task; naming the step, type and grade is the second, and no")
-            print("  blind strategy touches that at all.")
+        # The number that decides whether the batch is worth generating. With negatives
+        # in the mix the blind strategy is to answer "nothing went wrong" every time.
+        if qs:
+            blind = max(len(pos), len(neg)) / len(qs)
+            which = "nothing went wrong" if len(neg) >= len(pos) else "something went wrong"
+            print(f"\nGUESSING BASELINE: {100 * blind:.0f}%  -- always answering "
+                  f"{which!r}")
+            if blind > 0.8:
+                print("  Too high. A model that looks at nothing beats most real systems")
+                print("  on this batch. Balance it before generating.")
+            else:
+                print("  Detecting whether anything happened is the first half of the")
+                print("  task; naming the step, type and grade is the second, and no")
+                print("  blind strategy touches that at all.")
 
     if args.questions_only:
         print("\n" + "=" * 78)
@@ -1355,7 +1978,37 @@ def main() -> int:
                     continue
                 for e in q["grounding"]["events"][:1]:
                     bucket[(e["event_type"], e["severity"])].append(q)
-        if args.unit == "segment":
+        if args.unit == "locate":
+            # An equal share of each kind, each from a different video, hashed order.
+            order = sorted(qs, key=lambda q: pick(q["event_id"], 10**9, "sample"))
+            kinds = ["step", "phase", "event", "first_bleed", "worst_bleed"]
+            per = max(1, args.limit // len(kinds))
+            picked = []
+            for k in kinds:
+                seen = set()
+                for q in order:
+                    if len(seen) == per:
+                        break
+                    if q["grounding"]["locate_kind"] == k and q["video"] not in seen:
+                        picked.append(q); seen.add(q["video"])
+            want_neg, bucket = 0, {}
+        elif args.unit in ("transition", "forecast"):
+            # Half where the next step is the usual one and half where it is not --
+            # the unusual half is where the step name cannot be guessed from the
+            # procedure -- at most one clip per video, in hashed order.
+            order = sorted(qs, key=lambda q: pick(q["event_id"], 10**9, "sample"))
+            seen, picked = set(), []
+            for want_usual, n in ((False, args.limit // 2),
+                                  (True, args.limit - args.limit // 2)):
+                k = 0
+                for q in order:
+                    if k == n:
+                        break
+                    if q["video"] in seen or q["grounding"]["next_is_usual"] != want_usual:
+                        continue
+                    picked.append(q); seen.add(q["video"]); k += 1
+            want_neg, bucket = 0, {}
+        elif args.unit == "segment":
             # Round-robin across type/grade buckets until the quota is full, in a
             # hashed order inside each bucket. The fixed per-bucket cut used for the
             # other units under-fills (12 asked, 10 positives) and, since the pool is
@@ -1371,8 +2024,9 @@ def main() -> int:
         else:
             per = max(1, (args.limit - want_neg) // max(len(bucket), 1))
             picked = [x for b in bucket.values() for x in b[:per]]
-        negs = [q for q in qs if not q["grounding"]["has_event"]]
-        step = max(1, len(negs) // want_neg)
+        negs = [] if args.unit in ("transition", "forecast", "locate") else \
+            [q for q in qs if not q["grounding"]["has_event"]]
+        step = max(1, len(negs) // want_neg) if want_neg else 1
         qs = (picked + negs[::step][:want_neg])[:args.limit]
         qs.sort(key=lambda q: (q["video"], q["grounding"]["phase_id"]))
         n_neg = sum(1 for q in qs if not q["grounding"]["has_event"])
@@ -1414,7 +2068,10 @@ def main() -> int:
         qa, raw, attempts, errs = None, "", 0, []
         while attempts <= args.max_retries:
             attempts += 1
-            tpl = SEGMENT_USER_PROMPT if q["kind"] == "segment_review" else USER_PROMPT
+            tpl = {"segment_review": SEGMENT_USER_PROMPT,
+                   "transition_review": TRANSITION_USER_PROMPT,
+                   "forecast_review": FORECAST_USER_PROMPT,
+                   "locate_review": LOCATE_USER_PROMPT}.get(q["kind"], USER_PROMPT)
             user = tpl.format(question=q["question"], facts=q["facts"],
                               guidance=q["guidance"])
             if args.backend == "ollama":
@@ -1451,9 +2108,11 @@ def main() -> int:
             "trial_id": q["video"], "centre": q["centre"],
             "task": "LRYGB", "question_kind": q["kind"],
             "span": f"{g.get('phase_start_s')}-{g.get('phase_end_s')}s",
-            "generation_mode": ("annotation_only_segment_review"
-                                if q["kind"] == "segment_review"
-                                else "annotation_only_phase_review"),
+            "generation_mode": {"segment_review": "annotation_only_segment_review",
+                                "transition_review": "annotation_only_transition_review",
+                                "forecast_review": "annotation_only_forecast_review",
+                                "locate_review": "annotation_only_locate_review"}
+                               .get(q["kind"], "annotation_only_phase_review"),
             "answer_schema": "split", "grounding": q["grounding"],
             "facts_shown_to_model": q["facts"], "answer_guidance": q["guidance"],
             "qa": [qa] if qa else None, "validation_status": status,
