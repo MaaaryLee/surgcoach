@@ -1,9 +1,8 @@
 # The 15 trials every batch uses, so the C, D and event families all cover the
 # same videos and can be compared record against record for one trial.
 #
-# One list in one file because there are now three readers -- stratified_trials.ps1
-# for the Windows C/D runners, stratified_trials.sh for the cluster sbatch scripts,
-# and anything checking coverage. Two copies of a list like this drift, and the
+# One list in one file, read by stratified_trials.sh for the cluster sbatch scripts
+# and by anything checking coverage. Two copies of a list like this drift, and the
 # drift is silent: a batch simply covers different videos than the batch it is
 # being compared with.
 #
