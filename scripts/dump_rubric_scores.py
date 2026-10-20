@@ -162,8 +162,10 @@ def main() -> int:
         add(f"{d}")
         if d in all_abstained:
             add("  not applicable to this batch -- the judge abstained on every")
-            add("  record, which the ground-truth block instructs where the question")
-            add("  itself names the unit and there is no occurrence to locate")
+            add("  record, as the ground-truth block instructs when there is no")
+            add("  occurrence to choose between -- the question names the unit, or the")
+            add("  clip is cut to hold a single moment, whose time is graded under")
+            add("  label_score instead")
         else:
             add(f"  {GROUND_TRUTH[d]}")
         if not nums:

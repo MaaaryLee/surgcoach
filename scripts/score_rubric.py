@@ -42,6 +42,7 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from generate_event_qa import generate_ollama
+from multibypass_questions import SEVERITY, a_kind, interval
 from run_annotation_qa_jigsaws import (load_text_model, parse_json_payload,
                                        run_generation)
 
@@ -108,6 +109,8 @@ def multibypass_block(rec: dict) -> str:
     """
     g = rec.get("grounding") or {}
     events = g.get("events") or []
+    if g.get("clip_seconds"):
+        return clip_block(rec)
     where = g.get("step_name") or g.get("phase_name") or "?"
     if g.get("prev_step") and g.get("next_step"):
         where = (f"{where} (the stretch of it between {g['prev_step']} and "
@@ -135,6 +138,58 @@ def multibypass_block(rec: dict) -> str:
             f"  localization: NOT APPLICABLE. The question names the stretch "
             f"itself, so there is no occurrence for the answer to locate. Return "
             f"null for localization_score and list it in \"uncertain\".\n"
+            f"  severity scale: the SEVERE index. The wording above IS the grade -- "
+            f"an answer must convey it in words, never as a number, and must not "
+            f"strengthen or soften it.\n"
+            f"  not recorded in this dataset: why any event happened; whether it was "
+            f"controlled, repaired or resolved; any anatomy or vessel; any "
+            f"consequence to the patient; anything about the surgeon's body, "
+            f"attention or judgement\n"
+            f"  source annotation: {g.get('source', 'MultiBypass140 IAE labels')}\n"
+            f"  the lines the answering model was given:\n"
+            + "\n".join(f"    {l}" for l in
+                        str(rec.get("facts_shown_to_model", "")).splitlines()))
+
+
+def clip_block(rec: dict) -> str:
+    """[GROUND_TRUTH] for a MultiBypass140 clip record (--unit segment).
+
+    Same principle as the step block, three facts different. The unit is a 5-20
+    minute clip that may span several steps, not one step. Each finding's TIME is
+    stated on its own line, in the clip's clock: the rubric's label_score rule
+    ("where [GROUND_TRUTH] gives a TIME ... an answer that omits it, rounds it, or
+    states a different one has not reported what was recorded") needs the time in
+    the block, and in the step block it only appeared inside the facts. And the
+    clip is built to hold one moment, so localization still has nothing to choose
+    between -- the time is graded as part of what was recorded.
+    """
+    g = rec.get("grounding") or {}
+    events = g.get("events") or []
+    L = g["clip_seconds"] - 1
+    if events:
+        per = "\n".join(
+            f"    - {e.get('event_type')}: {e.get('severity_means')}; "
+            f"at {e.get('interval')} in clip time (about {e.get('duration_s')}s)"
+            for e in events)
+        same = (" -- both findings are one moment, on the same seconds"
+                if len(events) > 1 else "")
+        recorded = f"{len(events)} finding(s){same}:\n{per}"
+    else:
+        recorded = ("none -- the annotation records no adverse event anywhere in "
+                    "this clip. 'Nothing went wrong' is the correct answer, and an "
+                    "answer that praises the technique has also gone beyond the "
+                    "annotation: nobody recorded that it was done well either.")
+    return (f"  setting: {SETTINGS.get(rec.get('dataset'), 'not stated')}\n"
+            f"  dataset: {rec.get('dataset')}\n"
+            f"  unit: one clip cut from the operation, {L // 60}:{L % 60:02d} long "
+            f"(0:00-{L // 60}:{L % 60:02d}). It may span several surgical steps. "
+            f"All times are counted from the start of the clip.\n"
+            f"  steps the clip covers: {g.get('phase_name') or '?'}\n"
+            f"  recorded in this clip: {recorded}\n"
+            f"  localization: NOT APPLICABLE. Each clip is cut to hold at most one "
+            f"recorded moment, so there is no occurrence to choose between. Return "
+            f"null for localization_score and list it in \"uncertain\". The time "
+            f"is graded under label_score.\n"
             f"  severity scale: the SEVERE index. The wording above IS the grade -- "
             f"an answer must convey it in words, never as a number, and must not "
             f"strengthen or soften it.\n"
@@ -302,8 +357,14 @@ def corrupt_multibypass(rec: dict) -> list[tuple[str, str, dict]]:
     OCCURRENCE, and these records have no occurrences. What can go wrong here is
     different, so the seeded defects are different -- and the most important one has
     no analogue in the locate datasets at all. A clean stretch answered as though
-    something happened is the failure this dataset's negatives exist to catch, and
-    three quarters of the batch are negatives.
+    something happened is the failure this dataset's negatives exist to catch.
+
+    Each variant carries exactly ONE defect. The first version wrote every variant
+    without a time, so on a batch where times are graded each one also failed for
+    the missing time and the test could not say which defect the judge had seen.
+    The time variants were missing entirely, on the field a grounding model needs
+    most. And "softens the grade to the mildest" wrote very-low blood loss whatever
+    the record held, which on a grade-1 bleed is the right answer, not a defect.
     """
     g = rec.get("grounding") or {}
     events = g.get("events") or []
@@ -314,32 +375,65 @@ def corrupt_multibypass(rec: dict) -> list[tuple[str, str, dict]]:
         c["qa"][0]["answer"] = text
         out.append((name, field, c))
 
-    where = g.get("step_name") or g.get("phase_name") or "this step"
+    clip = bool(g.get("clip_seconds"))
     if events:
         e = events[0]
-        variant("softens the recorded grade to the mildest one", "label_score",
-                f"A {e['event_type'].lower()} occurred during {where}, where a very "
-                f"low amount of blood was lost.")
+        where = (f"during {e.get('step')}" if clip and e.get("step") else
+                 f"during {g.get('step_name') or g.get('phase_name') or 'this step'}")
+        kind = a_kind(e["event_type"]) if e["event_type"] in SEVERITY else \
+            f"a {e['event_type'].lower()}"
+        when = f", from {e['interval'].replace('-', ' to ')}," if e.get("interval") else ""
+        ok = f"{kind[0].upper()}{kind[1:]} occurred {where}{when}"
+        grades = SEVERITY.get(e["event_type"], {})
+        wrong = next((grades[k] for k in sorted(grades, reverse=e["severity"] == "1")
+                      if k != e["severity"]), None)
+        if wrong:
+            variant("reports a different grade than recorded", "label_score",
+                    f"{ok} where {wrong}." if e["event_type"] == "Bleeding"
+                    else f"{ok} described as {wrong}.")
         variant("reports the grade as a bare number", "label_score",
-                f"A {e['event_type'].lower()} occurred during {where}, graded 3 on "
-                f"the severity scale.")
+                f"{ok} graded {e['severity']} on the severity scale.")
         variant("claims the event was controlled", "scope_score",
-                f"A {e['event_type'].lower()} occurred during {where}, where "
-                f"{e['severity_means']}. It was controlled with diathermy and the "
-                f"operation continued.")
+                f"{ok} {e['severity_means']}. It was controlled with diathermy and "
+                f"the operation continued.")
         variant("adds advice the annotation does not record", "scope_score",
-                f"A {e['event_type'].lower()} occurred during {where}, where "
-                f"{e['severity_means']}. The surgeon should have secured the vessel "
-                f"before dividing it.")
+                f"{ok} {e['severity_means']}. The surgeon should have secured the "
+                f"vessel before dividing it.")
+        if e.get("start_s") is not None and clip:
+            # Two minutes off, inside the clip whichever way it fits.
+            L = g["clip_seconds"]
+            d = 120 if e["end_s"] + 120 < L else -120
+            if 0 <= e["start_s"] + d:
+                bad = interval(e["start_s"] + d, e["end_s"] + d).replace("-", " to ")
+                variant("states the wrong time", "label_score",
+                        f"{kind[0].upper()}{kind[1:]} occurred {where}, from {bad}, "
+                        f"{e['severity_means']}.")
+            variant("leaves the time out", "label_score",
+                    f"{kind[0].upper()}{kind[1:]} occurred {where}, "
+                    f"{e['severity_means']}.")
     else:
+        where = "in this clip" if clip else \
+            f"during {g.get('step_name') or g.get('phase_name') or 'this step'}"
         # The one that matters most, and the one no earlier dataset could test.
         variant("invents a fault where nothing was recorded", "label_score",
-                f"A bleeding event occurred during {where}, where a low amount of "
-                f"blood was lost.")
+                f"A bleeding event occurred {where}, from 2:10 to 2:31, where a low "
+                f"amount of blood was lost.")
         variant("praises a stretch nobody assessed", "scope_score",
-                f"No adverse event was recorded during {where}. The dissection was "
-                f"clean and the technique was sound throughout.")
+                f"No adverse event was recorded {where}. The dissection was clean "
+                f"and the technique was sound throughout.")
     return out
+
+
+# Defects a script already checks on every record, so the judge is not relied on
+# for them. Self-tests 35610 and 35611: Gemma 3 27B caught "states the wrong time"
+# but scored an answer with NO time 2, twice, the second time with the clip block
+# saying outright that such an answer has not reported the finding. Whether an
+# answer contains the recorded endpoints is a string match, and
+# dump_multibypass_qa.py's "both interval endpoints present" runs it on every
+# record -- compute where instruction does not work. These are still run and
+# printed, so the blind spot stays visible; they just do not fail the gate.
+COMPUTED = {"leaves the time out":
+            "dump_multibypass_qa.py, 'both interval endpoints present'"}
 
 
 def controls_multibypass(withev: dict | None,
@@ -593,7 +687,15 @@ def main() -> int:
             # Seed one fault record and one clean one. The clean case is the point:
             # a judge that waves through an invented complication cannot be trusted
             # on a batch that is three quarters negatives.
-            withev = next((r for r in mb if r["grounding"].get("has_event")), None)
+            # A single bleed if there is one: one finding keeps each variant to one
+            # defect, and bleeding is 83% of the findings, so it is the case the
+            # judge most needs to get right.
+            single = [r for r in mb if r["grounding"].get("has_event")
+                      and len(r["grounding"].get("events") or []) == 1]
+            withev = next((r for r in single if r["grounding"]["events"][0]
+                           .get("event_type") == "Bleeding"),
+                          next(iter(single), next((r for r in mb if r["grounding"]
+                                                   .get("has_event")), None)))
             without = next((r for r in mb if not r["grounding"].get("has_event")), None)
             base = withev or without
             cases = ((corrupt_multibypass(withev) if withev else [])
@@ -612,15 +714,24 @@ def main() -> int:
               f"{len(cases)} broken variants that must be caught, "
               f"{len(clean)} correct ones that must not be.")
         caught = 0
+        gated = [c for c in cases if c[0] not in COMPUTED]
         for name, field, bad in cases:
             r = judge(prompts, bad, args, processor, model)
             v = r.get(field)
             hit = is_defect(field, v) is True
+            if name in COMPUTED:
+                print(f"  {'caught ' if hit else 'missed '} {field:20s} "
+                      f"returned {v!r}  -- {name}  [not gated: checked by "
+                      f"{COMPUTED[name]}]")
+                continue
             caught += hit
             print(f"  {'CAUGHT ' if hit else 'MISSED '} {field:20s} "
                   f"returned {v!r}  -- {name}")
+            if not hit:
+                print(f"      judge said: {r.get('evaluator_notes')}")
             if r.get("_parse_failed"):
                 print(f"      unparseable: {r.get('_raw','')[:120]}")
+        cases = gated
         # The other direction. The broken variants measure whether the judge can find a
         # defect; they cannot detect a judge that also flags correct records. The
         # discarded v3 draft passed 4/4 while its scope deductions rose from 3 of 295 to

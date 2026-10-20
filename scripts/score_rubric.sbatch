@@ -112,10 +112,18 @@ FREE_MB="${FREE_MB:-2000}"
 # Same GPU discipline as the generation job: neither cluster isolates GPUs between
 # jobs, so pin the ones actually free rather than trusting the allocation, and wait
 # instead of dying if too few are.
+#
+# But only among the GPUs SLURM ASSIGNED: scanning for any free card put two
+# generation jobs on the same four GPUs on sunflower (35572, 35573) and both died.
+GIVEN="${SLURM_STEP_GPUS:-${SLURM_JOB_GPUS:-${CUDA_VISIBLE_DEVICES:-}}}"
+export CUDA_DEVICE_ORDER=PCI_BUS_ID
+echo "SLURM ASSIGNED GPUS ${GIVEN:-<none reported; scanning all>}"
 NUM_FREE=0; FREE_GPUS=""
 for attempt in $(seq 1 "${GPU_WAIT_TRIES:-40}"); do
   FREE_GPUS=$(nvidia-smi --query-gpu=index,memory.used --format=csv,noheader,nounits \
-              | awk -F', ' -v lim="$FREE_MB" '$2 < lim {print $1}' | paste -sd, -)
+              | awk -F', ' -v lim="$FREE_MB" -v given="$GIVEN" '
+                  BEGIN { n = split(given, g, ","); for (i = 1; i <= n; i++) ok[g[i]] = 1 }
+                  $2 < lim && (n == 0 || ($1 in ok)) { print $1 }' | paste -sd, -)
   NUM_FREE=$(echo "$FREE_GPUS" | tr ',' '\n' | grep -c . || true)
   if [ "$NUM_FREE" -ge "${MIN_FREE_GPUS:-2}" ]; then break; fi
   echo "poll $attempt: only $NUM_FREE free GPUs; sleeping 300s"
@@ -166,6 +174,11 @@ case "$gate" in
     exit 1
     ;;
 esac
+
+if [ -n "${SELF_TEST_ONLY:-}" ]; then
+  echo "SELF_TEST_ONLY set: stopping after the self-test."
+  exit 0
+fi
 
 echo
 echo "=== scoring $BATCH ==="
