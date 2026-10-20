@@ -89,7 +89,23 @@ MAX_NEW_TOKENS="${MAX_NEW_TOKENS:-9000}"
 TEMPERATURE="${TEMPERATURE:-0.7}"
 MAX_RETRIES="${MAX_RETRIES:-3}"
 MB140_ROOT="${MB140_ROOT:-$SHARED/MultiBypass140}"
-OUT_ROOT="${OUT_ROOT:-$WORK_DIR/outputs/multibypass_qa_${SLURM_JOB_ID:-manual}}"
+# DATASET=cholect50 runs the CholecT50 find-it-in-the-recording questions through the
+# same model, GPU handling and sharding. Only the generator, labels and prompt change.
+DATASET="${DATASET:-multibypass}"
+case "$DATASET" in
+  multibypass)
+    GEN=scripts/multibypass_questions.py
+    DATA_ROOT="$MB140_ROOT"
+    OUT_ROOT="${OUT_ROOT:-$WORK_DIR/outputs/multibypass_qa_${SLURM_JOB_ID:-manual}}" ;;
+  cholect50)
+    GEN=scripts/cholect50_questions.py
+    DATA_ROOT="${CT50_ROOT:-$SHARED/cholet50/CholecT50/labels}"
+    MB_PROMPT="${MB_PROMPT:-$WORK_DIR/Prompts_And_Pipeline/system-prompt-cholect50-locate.md}"
+    OUT_ROOT="${OUT_ROOT:-$WORK_DIR/outputs/cholect50_qa_${SLURM_JOB_ID:-manual}}" ;;
+  *)
+    echo "ERROR: DATASET=$DATASET; expected multibypass or cholect50" >&2
+    exit 1 ;;
+esac
 
 # Its own prompt, and the refusal below is deliberate. system-prompt-rarp.md forbids
 # mentioning bleeding at all; this batch is ABOUT bleeding, so falling back to it
@@ -110,22 +126,31 @@ fi
 echo "MAX_NEW_TOKENS      $MAX_NEW_TOKENS"
 echo "TEMPERATURE         $TEMPERATURE"
 echo "SYSTEM PROMPT       $MB_PROMPT"
-echo "MB140_ROOT          $MB140_ROOT"
+echo "DATASET             $DATASET ($GEN)"
+echo "DATA_ROOT           $DATA_ROOT"
 echo "OUT_ROOT            $OUT_ROOT"
 
-if [ ! -d "$MB140_ROOT/IAE" ]; then
+if [ "$DATASET" = cholect50 ] && ! ls "$DATA_ROOT"/VID*.json >/dev/null 2>&1; then
+  echo "ERROR: no CholecT50 label files at $DATA_ROOT" >&2
+  exit 1
+fi
+if [ "$DATASET" = multibypass ] && [ ! -d "$MB140_ROOT/IAE" ]; then
   echo "ERROR: no IAE labels at $MB140_ROOT/IAE. The adverse-event labels are a" >&2
   echo "       separate download from the phase/step labels; without them this" >&2
   echo "       dataset supports no severity question at all." >&2
   exit 1
 fi
 
-ARGS=(--root "$MB140_ROOT")
+ARGS=(--root "$DATA_ROOT")
 if [ -n "${LIMIT:-}" ]; then
   ARGS+=(--limit "$LIMIT")
   echo "LIMIT               $LIMIT records, spread across type/grade combinations"
 else
   echo "LIMIT               none (all records)"
+fi
+if [ -n "${BALANCED:-}" ]; then
+  ARGS+=(--balanced)
+  echo "BALANCED            locate set balanced by type and quarter of the video"
 fi
 if [ -n "${IDS:-}" ]; then
   ARGS+=(--ids "$IDS")
@@ -173,7 +198,7 @@ cd "$WORK_DIR"
 # whose majority answer covers most of it is not worth the GPU hours.
 echo
 echo "=== questions ==="
-python3 -u scripts/multibypass_questions.py "${ARGS[@]}" --questions-only
+python3 -u "$GEN" "${ARGS[@]}" --questions-only
 
 FREE_MB="${FREE_MB:-2000}"
 
@@ -210,7 +235,7 @@ export CUDA_VISIBLE_DEVICES="$FREE_GPUS"
 
 echo
 echo "=== generating ==="
-python3 -u scripts/multibypass_questions.py "${ARGS[@]}" \
+python3 -u "$GEN" "${ARGS[@]}" \
   --generate \
   --system-prompt "$MB_PROMPT" \
   --backend transformers \
@@ -222,6 +247,11 @@ python3 -u scripts/multibypass_questions.py "${ARGS[@]}" \
   --output-dir "$OUT_ROOT"
 
 echo
+if [ "$DATASET" = cholect50 ]; then
+  echo "done. report and checks:"
+  echo "  python3 scripts/dump_cholect50_qa.py $OUT_ROOT --all --root $DATA_ROOT"
+  exit 0
+fi
 echo "done. three things to check first, in this order:"
 echo
 echo "1. Did any answer print a NUMBER instead of describing the severity?"
