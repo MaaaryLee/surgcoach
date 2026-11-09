@@ -110,7 +110,13 @@ def main() -> int:
     gen = sorted({(r.get("model") or {}).get("model_id")
                   for r in records.values()} - {None})
 
-    has_cause = any(CAUSE_FIELD in s["scores"] for s in scores)
+    # Find-it-in-the-recording batches (CholecT50, MultiBypass140 --unit locate) ask
+    # when something happened, not whether anything went wrong: every record has
+    # something recorded to report, and none has a cause.
+    locate_only = bool(scores) and all(
+        str(s.get("qa_id", "")).startswith("ct50_") or "_locate_" in str(s.get("qa_id", ""))
+        for s in scores)
+    has_cause = any(CAUSE_FIELD in s["scores"] for s in scores) and not locate_only
     has_legacy = any(LEGACY_RATIONALE in s["scores"] for s in scores)
     shape = " + ".join(
         [s for s in ("v4 (three scores + cause_check)" if has_cause else "",
@@ -175,14 +181,20 @@ def main() -> int:
         dist = Counter(nums)
         add(f"  mean {sum(nums)/len(nums):.2f} over {len(nums)} scored"
             + (f", {nulls} abstained" if nulls else ""))
-        add(f"  2 (good) {dist[2]:<5d} 1 (partial) {dist[1]:<5d} 0 (wrong) {dist[0]}")
+        if max(nums) > 2:   # v5's 1-5 scale
+            add("  " + "  ".join(f"{k}: {dist[k]}" for k in (5, 4, 3, 2, 1)) + "   (3 or below is a defect)")
+        else:
+            add(f"  2 (good) {dist[2]:<5d} 1 (partial) {dist[1]:<5d} 0 (wrong) {dist[0]}")
         # label_score gets sliced by whether there was anything to report. A record
         # with no recorded fault scores 2 for correctly saying so, which is right but
         # tests nothing -- on the JIGSAWS batch 227 of 295 are that case, and they
         # dominate the mean. Three rubric drafts asked the judge to return null on
         # them instead and it scored 2 every time, which is a defensible reading of
         # its own criteria. So the split is computed here rather than requested there.
-        if d == "label_score":
+        if d == "label_score" and locate_only:
+            add("    Every record asks when something recorded happens, so every one has")
+            add("    something to report: what it is and its exact time span.")
+        elif d == "label_score":
             for tag, subset in (("records WITH a recorded finding",
                                  [x for x in ok if x.get("has_fault")]),
                                 ("records with none (nothing to report)",
@@ -286,6 +298,10 @@ def main() -> int:
     # to fix records rather than in a column they skim.
     ALL_FIELDS = (*DOMAINS, CAUSE_FIELD, LEGACY_RATIONALE)
 
+    # v5 scores 1-5, where 3 or below is a defect; v2-v4 score 0-2, where 1 or below is.
+    defect_max = 3 if any(isinstance(x["scores"].get(d), int) and x["scores"].get(d) > 2
+                          for x in ok for d in DOMAINS) else 1
+
     def severity(field: str, value: Any) -> int | None:
         """Lower sorts first. None means not a deduction."""
         if field == CAUSE_FIELD:
@@ -293,7 +309,7 @@ def main() -> int:
                 # A cause that contradicts the record is worse than one that coaches.
                 return {"contradicts": 0, "unobservable": 0, "advice": 1}[value]
             return None
-        if isinstance(value, int) and value <= 1:
+        if isinstance(value, int) and value <= defect_max:
             return value
         return None
 

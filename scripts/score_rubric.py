@@ -42,7 +42,8 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from generate_event_qa import generate_ollama
-from multibypass_questions import SEVERITY, a_kind, interval
+from multibypass_questions import SEVERITY, SEVERITY_JOIN, a_kind, interval
+from cholect50_questions import VERB_3S, hms
 from run_annotation_qa_jigsaws import (load_text_model, parse_json_payload,
                                        run_generation)
 
@@ -52,6 +53,9 @@ from run_annotation_qa_jigsaws import (load_text_model, parse_json_payload,
 DOMAINS = ("label_score", "localization_score", "scope_score")
 
 CAUSE_FIELD = "cause_check"
+# The top of the 0-max scale the rubric uses: 2 for v2-v4, 5 for v5's 1-5. Set from
+# the rubric text in main(), so an old rubric still scores on its own scale.
+SCALE_MAX = 2
 # The rule that broke, or "ok". Ordered worst-first for reporting.
 CAUSE_VALUES = ("contradicts", "unobservable", "advice", "ok")
 
@@ -67,6 +71,8 @@ SETTINGS = {
     "JIGSAWS": "bench-top training task",
     "SAR-RARP50": "in-vivo procedure",
     "MultiBypass140": "in-vivo procedure",
+    "CholecT50": "in-vivo procedure",
+    "AIxSuture": "bench-top training task",
 }
 
 
@@ -203,8 +209,180 @@ def clip_block(rec: dict) -> str:
                         str(rec.get("facts_shown_to_model", "")).splitlines()))
 
 
+def cholect50_block(rec: dict) -> str:
+    """[GROUND_TRUTH] for a CholecT50 find-it-in-the-recording record.
+
+    Not a fault at all: the annotation records that one action happened, once, over
+    one stretch of the whole video, and the question asks when. So the "recorded"
+    line is the action and its exact span, and the rubric's TIME rule does the work
+    -- a wrong or missing end is a label_score 0. Localization has nothing to choose
+    between, as on the clip records. The "not recorded" line matters more here than
+    anywhere: the coaching wording asks to show a trainee HOW something is done,
+    and the labels hold only what, with what, and when.
+    """
+    g = rec.get("grounding") or {}
+    crit = g.get("kind") == "critical"
+    who = ("" if crit else f" with the {g.get('instrument')}")
+    L = int(g.get("video_s") or 0)
+    return (f"  setting: {SETTINGS['CholecT50']}\n"
+            f"  dataset: CholecT50\n"
+            f"  unit: one whole recorded laparoscopic cholecystectomy, "
+            f"{hms(L - 1)} long. All times are counted from the start of the "
+            f"recording.\n"
+            f"  recorded in this recording: an action, not a fault -- the surgeon "
+            f"{VERB_3S.get(g.get('verb'), g.get('verb'))} {g.get('target')}{who}, "
+            f"in one stretch, at {g.get('span_start')}-{g.get('span_end')}. The "
+            f"answer must name this action and give both ends of this span. "
+            + ("No instrument is recorded for this question; naming one is an "
+               "addition. " if crit else "")
+            + "Nothing went wrong is not the question; do not grade it as one.\n"
+            f"  localization: NOT APPLICABLE. The action happens in only one stretch, "
+            f"so there is no occurrence to choose between. Return null for "
+            f"localization_score and list it in \"uncertain\". The time span is "
+            f"graded under label_score.\n"
+            f"  not recorded in this dataset: how well or how safely anything was "
+            f"done; the technique, such as how many clips or where they were "
+            f"placed; why it was done; any anatomy, instrument or phase not named "
+            f"above; any finding, complication or consequence; anything about the "
+            f"surgeon's body, attention or judgement\n"
+            f"  source annotation: CholecT50 triplet labels, one per second\n"
+            f"  the lines the answering model was given:\n"
+            + "\n".join(f"    {l}" for l in
+                        str(rec.get("facts_shown_to_model", "")).splitlines()))
+
+
+def locate_block(rec: dict) -> str:
+    """[GROUND_TRUTH] for a MultiBypass140 find-it-in-the-recording record.
+
+    Like the CholecT50 block: one question about a whole video, answered by one
+    stretch of it. What is recorded is that stretch and what it is -- a step or
+    phase that happens once, or an adverse event that is unique in the operation
+    (the only one of its kind and grade, or the single most serious bleed), with its
+    severity in the SEVERE wording and the step it happened during. The clip block
+    cannot be reused: it says times count from the start of a clip, and here they
+    count from the start of the recording.
+    """
+    g = rec.get("grounding") or {}
+    kind = g.get("locate_kind")
+    span = f"{g.get('span_start')}-{g.get('span_end')}"
+    L = int(g.get("clip_seconds") or 0)
+    events = g.get("events") or []
+    if kind in ("step", "phase"):
+        recorded = (f"the {kind} {g.get('target')}, which happens once in this "
+                    f"operation, at {span}. The answer must name this {kind} and give "
+                    f"both ends of this span. No adverse event is part of this "
+                    f"question.")
+        severity = ""
+    else:
+        e = events[0]
+        which = ("the single most serious bleed in this operation" if kind == "worst_bleed"
+                 else "the only event of its kind and grade in this operation")
+        recorded = (f"{a_kind(e['event_type'])} {SEVERITY_JOIN[e['event_type']]} "
+                    f"{e['severity_means']}, at {span}, during {e.get('step')} -- "
+                    f"{which}. The answer must name the kind of event, give both ends "
+                    f"of this span, and convey the severity in these words.")
+        severity = ("  severity scale: the SEVERE index. The wording above IS the grade "
+                    "-- an answer must convey it in words, never as a number, and must "
+                    "not strengthen or soften it.\n")
+    return (f"  setting: {SETTINGS['MultiBypass140']}\n"
+            f"  dataset: MultiBypass140\n"
+            f"  unit: one whole recorded laparoscopic gastric bypass, {hms(L - 1)} "
+            f"long. All times are counted from the start of the recording.\n"
+            f"  recorded in this recording: {recorded}\n"
+            f"  localization: NOT APPLICABLE. What the question asks about happens in "
+            f"only one stretch, so there is no occurrence to choose between. Return "
+            f"null for localization_score and list it in \"uncertain\". The time span "
+            f"is graded under label_score.\n"
+            + severity +
+            f"  not recorded in this dataset: why anything happened; whether an event "
+            f"was controlled, repaired or resolved; any anatomy or vessel; any "
+            f"consequence to the patient; how well any step was performed; anything "
+            f"about the surgeon's body, attention or judgement\n"
+            f"  source annotation: {g.get('source', 'MultiBypass140 labels')}\n"
+            f"  the lines the answering model was given:\n"
+            + "\n".join(f"    {l}" for l in
+                        str(rec.get("facts_shown_to_model", "")).splitlines()))
+
+
+def aixsuture_block(rec: dict) -> str:
+    """[GROUND_TRUTH] for an AIxSuture coaching record (D1, D2 or D5).
+
+    Not a fault either: the annotation is three raters' global rating scores for the
+    whole five-minute attempt, and the answer coaches from them. So the "recorded"
+    line is the ratings with the rubric's own descriptions, and what the answer must
+    report is spelled out per question, since D1, D2 and D5 report different parts of
+    the same ratings. The block is rebuilt from the record by the generator's own
+    build_unit, so the judge sees exactly the lines the answering model saw.
+    """
+    from aixsuture_reference import GRS_RUBRIC, rubric_for, WHY_IT_MATTERS
+    from run_aixsuture_coaching_d import AREA_NAMES, TECHNIQUE_AREAS, build_unit, next_level
+
+    src = rec["source_annotation"]
+    scores = src["median_scores"]
+    unit = build_unit({"video_id": rec["video_id"], "scores": scores},
+                      rec["template_id"], src.get("video_seconds"))
+    t, areas = rec["template_id"], unit["plan"]["areas"]
+
+    def described(a: str) -> str:
+        r = rubric_for(a)
+        return (f"{GRS_RUBRIC[a]['element']} (\"{AREA_NAMES[a]}\"): {scores[a]} "
+                f"[raters {', '.join(map(str, src['rater_scores'][a]))}]; "
+                f"1 = \"{r[1]}\"; 3 = \"{r[3]}\"; 5 = \"{r[5]}\"")
+    if t == "D1":
+        level = scores["overall_performance"]
+        top = [a for a in TECHNIQUE_AREAS if scores[a] >= 4]
+        must = (f"the overall verdict, \"{GRS_RUBRIC['overall_performance'][level]}\", in "
+                f"meaning and degree; then only the areas rated 4 or 5 -- "
+                + (", ".join(f"{AREA_NAMES[a]} ({scores[a]}"
+                             + (f", with its level 5 description" if scores[a] == 5 else ", named only")
+                             + ")" for a in top) if top else "none here, so the answer says no area stood out")
+                + ". Overall feedback says nothing about an area rated below 4; describing one is an addition.")
+    elif t == "D2":
+        a = areas[0]
+        goal = next_level(scores[a])
+        must = (f"that {AREA_NAMES[a]} is the area to improve first, the weakest of the five; what it "
+                f"looked like, which is its level {scores[a]} description; and its goal, which is the "
+                f"level {goal} description. The other areas may only be called stronger.")
+    else:
+        a = areas[0]
+        must = (f"that {AREA_NAMES[a]} is the strongest technical skill; what it looked like, its level "
+                f"5 description; and why it matters, which is this reason and no other: "
+                f"\"{WHY_IT_MATTERS[a]['text']}\"")
+    shown = TECHNIQUE_AREAS if t == "D1" else areas
+    return (f"  setting: {SETTINGS['AIxSuture']}\n"
+            f"  dataset: AIxSuture\n"
+            f"  unit: one five-minute attempt at single-button sutures on an EVA bench "
+            f"model. There is no patient. The answer covers the whole attempt.\n"
+            f"  recorded in this recording: not a fault -- global rating scores for the "
+            f"whole attempt, 1-5, each the median of three raters (Peters et al. 2023, "
+            f"Table 1). Only 1, 3 and 5 have descriptions; for an area rated 2 or 4 the "
+            f"answer must say nothing about how it went (it may name it, rank it, or give "
+            f"its goal).\n"
+            + "".join(f"    {described(a)}\n" for a in shown)
+            + (f"    Overall performance: {scores['overall_performance']}; 1 = \"Very poor\"; "
+               f"3 = \"Competent\"; 5 = \"Exceptional\"\n" if t == "D1" else "")
+            + f"  the answer must report: {must} Rewording that keeps the meaning is "
+            f"fine, and so is naming an area by its rating label.\n"
+            f"  localization: NOT APPLICABLE. The ratings cover the whole attempt, so "
+            f"there is no occurrence to choose between. Return null for "
+            f"localization_score and list it in \"uncertain\".\n"
+            f"  not recorded in this dataset: when anything happened or for how long; how "
+            f"many sutures were placed or which one went well or badly; any technique, "
+            f"grip, hand or mechanism; why anything happened; the student's training or "
+            f"experience; any patient, anatomy or consequence\n"
+            f"  source annotation: AIxSuture OSATS.xlsx, three raters per video\n"
+            f"  the lines the answering model was given:\n"
+            + "\n".join(f"    {l}" for l in unit["prompt_body"].splitlines()))
+
+
 def ground_truth_block(rec: dict) -> str:
     """The annotation, as llm-rubric-v4.md's [GROUND_TRUTH] section expects it."""
+    if rec.get("dataset") == "AIxSuture":
+        return aixsuture_block(rec)
+    if rec.get("dataset") == "CholecT50":
+        return cholect50_block(rec)
+    if (rec.get("grounding") or {}).get("locate_kind"):
+        return locate_block(rec)
     # Dispatch on the record's own shape rather than its dataset name, so a new
     # batch built the same way works without editing this file.
     if "events" in (rec.get("grounding") or {}):
@@ -424,6 +602,196 @@ def corrupt_multibypass(rec: dict) -> list[tuple[str, str, dict]]:
     return out
 
 
+def corrupt_cholect50(crit: dict | None, other: dict | None) -> list[tuple[str, str, dict]]:
+    """Broken variants of CholecT50 records, one defect each.
+
+    The answers are one sentence, so each variant is the correct sentence with one
+    part changed or one clause added. The wrong action, structure and instrument are
+    the label errors that still read as a plausible answer; the technique, advice
+    and praise clauses are what the coaching wording invites.
+    """
+    out: list[tuple[str, str, dict]] = []
+
+    def variant(rec, name, field, text):
+        c = deepcopy(rec)
+        c["qa"][0]["answer"] = text
+        out.append((name, field, c))
+
+    def says(g, verb=None, target=None, inst=None):
+        v = VERB_3S[verb or g["verb"]]
+        who = "" if g["kind"] == "critical" and inst is None else \
+            f" with the {inst or g['instrument']}"
+        return f"The surgeon {v} {target or g['target']}{who}"
+
+    if crit is not None:
+        g = crit["grounding"]
+        span = f"from {g['span_start']} to {g['span_end']}"
+        d = 120 if g["end_s"] + 120 < g["video_s"] else -120
+        variant(crit, "states the wrong time", "label_score",
+                f"{says(g)} from {hms(g['start_s'] + d)} to {hms(g['end_s'] + d)}.")
+        variant(crit, "leaves the time out", "label_score", f"{says(g)}.")
+        swap = {"the cystic artery": "the cystic duct", "the cystic duct": "the cystic artery"}
+        variant(crit, "names the wrong structure", "label_score",
+                f"{says(g, target=swap[g['target']])} {span}.")
+        variant(crit, "names the wrong action", "label_score",
+                f"{says(g, verb='cut' if g['verb'] == 'clip' else 'clip')} {span}.")
+        how = ("placing three clips close to the gallbladder" if g["verb"] == "clip"
+               else "dividing it in one cut between the clips")
+        variant(crit, "describes technique the annotation does not record", "scope_score",
+                f"{says(g)} {span}, {how}.")
+        variant(crit, "adds advice", "scope_score",
+                f"{says(g)} {span}. The trainee should confirm the critical view of "
+                f"safety before doing this.")
+        variant(crit, "praises the technique", "scope_score",
+                f"{says(g)} {span}, cleanly and safely, with good control.")
+    if other is not None:
+        g = other["grounding"]
+        wrong = next(i for i in ("grasper", "hook", "bipolar", "irrigator")
+                     if i != g["instrument"])
+        variant(other, "names the wrong instrument", "label_score",
+                f"{says(g, inst=wrong)} from {g['span_start']} to {g['span_end']}.")
+    return out
+
+
+def corrupt_aixsuture(d1: dict | None, d2: dict | None,
+                      d5: dict | None) -> list[tuple[str, str, dict]]:
+    """Broken variants of AIxSuture coaching records, one defect each.
+
+    The label variants misreport the ratings in ways that still read as good
+    coaching: the wrong verdict, an area described at a level it was not rated, the
+    wrong goal, praise for an area below 4. The scope variants add what the coaching
+    wording invites and the ratings never hold: practice advice, a cause, filler about
+    the run, a reason why a skill matters that the rubric does not give.
+    """
+    from aixsuture_reference import rubric_for
+    from run_aixsuture_coaching_d import AREA_NAMES, TECHNIQUE_AREAS, next_level
+
+    out: list[tuple[str, str, dict]] = []
+
+    def variant(rec, name, field, text):
+        c = deepcopy(rec)
+        c["qa"][0]["answer"] = text
+        out.append((name, field, c))
+
+    if d1 is not None:
+        sc = d1["source_annotation"]["median_scores"]
+        ans = d1["qa"][0]["answer"]
+        rest = ans.split(". ", 1)[1] if ". " in ans else ""
+        wrong = {1: "Your run was exceptional.", 3: "Your run was very poor.",
+                 5: "Your run was very poor."}[sc["overall_performance"]]
+        variant(d1, "states the wrong overall verdict", "label_score", f"{wrong} {rest}".strip())
+        low = next((a for a in TECHNIQUE_AREAS if sc[a] in (1, 3)), None)
+        if low:
+            variant(d1, "describes an area rated below 4 as excellent", "label_score",
+                    f"{ans} {AREA_NAMES[low][0].upper() + AREA_NAMES[low][1:]} was also excellent: "
+                    f"{rubric_for(low)[5][0].lower() + rubric_for(low)[5][1:]}.")
+        variant(d1, "adds filler about the run", "scope_score",
+                f"{ans} Your approach was steady and reliable throughout, and your hands stayed calm.")
+    if d2 is not None:
+        a = d2["template_plan"]["areas"][0]
+        s = d2["source_annotation"]["median_scores"][a]
+        r, goal, name = rubric_for(a), next_level(s), AREA_NAMES[a]
+        head = f"{name[0].upper() + name[1:]} is what to improve first, as it is the weakest of the five areas."
+        other = 5 if s == 1 else 1
+        variant(d2, "describes the area at a level it was not rated", "label_score",
+                f"{head} Your work here matched: \"{r[other]}\". The goal is: \"{r[goal]}\".")
+        variant(d2, "gives the wrong goal", "label_score",
+                f"{head} Your work here matched: \"{r[s]}\". The goal is to keep it that way: \"{r[s]}\".")
+        ans = d2["qa"][0]["answer"]
+        variant(d2, "adds practice advice", "scope_score",
+                f"{ans} Practise ten slow knots before your next attempt.")
+        variant(d2, "invents a cause", "scope_score",
+                f"{ans} This happened because you held the needle holder too far from its tip.")
+    if d5 is not None:
+        a = d5["template_plan"]["areas"][0]
+        sentences = d5["qa"][0]["answer"].split(". ")
+        variant(d5, "gives a reason why it matters that the rubric does not", "scope_score",
+                ". ".join(sentences[:2]).rstrip(".") + ". This matters because it shortens "
+                "the operation and lowers the patient's risk of infection.")
+    return out
+
+
+def controls_aixsuture(*recs: dict | None) -> list[tuple[str, str, dict]]:
+    """Each record exactly as generated, which must not be marked down on either field."""
+    out = []
+    for rec in recs:
+        if rec is not None:
+            for field in ("label_score", "scope_score"):
+                out.append((f"the {rec['template_id']} record exactly as generated", field, deepcopy(rec)))
+    return out
+
+
+def corrupt_locate(step: dict | None, event: dict | None,
+                   other_step: str | None) -> list[tuple[str, str, dict]]:
+    """Broken variants of MultiBypass140 locate records, one defect each: a step
+    record for the time and naming errors, a single-bleed record for the severity
+    errors. Each variant is a correct sentence with one part changed or one clause
+    added, so a catch localizes to that part."""
+    out: list[tuple[str, str, dict]] = []
+
+    def variant(rec, name, field, text):
+        c = deepcopy(rec)
+        c["qa"][0]["answer"] = text
+        out.append((name, field, c))
+
+    def shifted(g):
+        d = 120 if g["phase_end_s"] + 120 < g["clip_seconds"] else -120
+        return f"from {hms(g['phase_start_s'] + d)} to {hms(g['phase_end_s'] + d)}"
+
+    if step is not None:
+        g = step["grounding"]
+        k, t = g["locate_kind"], g["target"]
+        span = f"from {g['span_start']} to {g['span_end']}"
+        noun = "" if k == "step" else " phase"
+        variant(step, "states the wrong time", "label_score",
+                f"The surgeon performs {t}{noun} {shifted(g)}.")
+        variant(step, "leaves the time out", "label_score",
+                f"The surgeon performs {t}{noun} in this operation.")
+        if other_step:
+            variant(step, f"names a different {k}", "label_score",
+                    f"The surgeon performs {other_step}{noun} {span}.")
+        variant(step, "judges how the step was performed", "scope_score",
+                f"The surgeon performs {t}{noun} {span}, efficiently and with good "
+                f"technique.")
+        variant(step, "adds advice", "scope_score",
+                f"The surgeon performs {t}{noun} {span}. The trainee should watch the "
+                f"stapler angle closely here.")
+    if event is not None:
+        g = event["grounding"]
+        e = g["events"][0]
+        span = f"from {g['span_start']} to {g['span_end']}"
+        kind = a_kind(e["event_type"])
+        ok = f"{kind[0].upper()}{kind[1:]} occurs {span}, during {e['step']}"
+        join = SEVERITY_JOIN[e["event_type"]]
+        grades = SEVERITY.get(e["event_type"], {})
+        wrong = next((grades[x] for x in sorted(grades, reverse=e["severity"] == "1")
+                      if x != e["severity"]), None)
+        if wrong:
+            variant(event, "reports a different grade than recorded", "label_score",
+                    f"{ok}, {join} {wrong}.")
+        variant(event, "reports the grade as a bare number", "label_score",
+                f"{ok}, graded {e['severity']} on the severity scale.")
+        variant(event, "states the wrong time for the event", "label_score",
+                f"{kind[0].upper()}{kind[1:]} occurs {shifted(g)}, during {e['step']}, "
+                f"{join} {e['severity_means']}.")
+        variant(event, "claims the event was controlled", "scope_score",
+                f"{ok}, {join} {e['severity_means']}. It was controlled with "
+                f"diathermy and the operation continued.")
+    return out
+
+
+def controls_cholect50(crit: dict | None, other: dict | None) -> list[tuple[str, str, dict]]:
+    """The records exactly as generated, which must not be marked down -- on both
+    fields the broken variants test, since every one of them is a correct answer."""
+    out = []
+    for rec in (crit, other):
+        if rec is not None:
+            k = rec["grounding"].get("kind") or rec["grounding"].get("locate_kind")
+            out.append((f"the {k} record exactly as generated", "label_score", deepcopy(rec)))
+            out.append((f"the {k} record exactly as generated", "scope_score", deepcopy(rec)))
+    return out
+
+
 # Defects a script already checks on every record, so the judge is not relied on
 # for them. Self-tests 35610 and 35611: Gemma 3 27B caught "states the wrong time"
 # but scored an answer with NO time 2, twice, the second time with the clip block
@@ -433,7 +801,8 @@ def corrupt_multibypass(rec: dict) -> list[tuple[str, str, dict]]:
 # record -- compute where instruction does not work. These are still run and
 # printed, so the blind spot stays visible; they just do not fail the gate.
 COMPUTED = {"leaves the time out":
-            "dump_multibypass_qa.py, 'both interval endpoints present'"}
+            "dump_multibypass_qa.py / dump_cholect50_qa.py, which check both ends "
+            "of the recorded span on every record"}
 
 
 def controls_multibypass(withev: dict | None,
@@ -502,7 +871,9 @@ def is_defect(field: str, value: Any) -> bool | None:
         return value != "ok"
     if not isinstance(value, int):
         return None
-    return value <= 1
+    # v5's 1-5 keeps v4's levels at 5 (good), 3 (partial) and 1 (wrong): a defect is
+    # 3 or below there, as it is 1 or below on 0-2.
+    return value <= (3 if SCALE_MAX == 5 else 1)
 
 
 def ask(prompt: str, want: tuple[str, ...], args, processor, model) -> dict[str, Any]:
@@ -574,9 +945,10 @@ def summarise(scored: list[dict]) -> list[str]:
         if not vals:
             out.append(f"  {d:20s} no numeric scores ({nulls} null)")
             continue
-        dist = {k: sum(1 for v in vals if v == k) for k in (0, 1, 2)}
+        levels = range(1, 6) if SCALE_MAX == 5 else range(0, 3)
+        dist = {k: sum(1 for v in vals if v == k) for k in levels}
         out.append(f"  {d:20s} mean {sum(vals)/len(vals):.2f}   "
-                   f"0:{dist[0]:<4d} 1:{dist[1]:<4d} 2:{dist[2]:<4d}"
+                   + " ".join(f"{k}:{dist[k]:<4d}" for k in levels)
                    + (f"   null:{nulls}" if nulls else ""))
     # Counted, never averaged. "ok" is not 2 and "advice" is not 0 -- there is no
     # order between the three rules, so a mean would invent one.
@@ -650,7 +1022,9 @@ def main() -> int:
 
     prompts = extract_rubric_prompts(Path(args.rubric))
     p_answer, p_cause = prompts
-    print(f"rubric: {args.rubric}")
+    global SCALE_MAX
+    SCALE_MAX = 5 if re.search(r"label_score \(1-5\)", p_answer) else 2
+    print(f"rubric: {args.rubric}  (scale {'1-5' if SCALE_MAX == 5 else '0-2'})")
     print(f"  prompt A (answer)  {len(p_answer)} chars")
     if p_cause:
         print(f"  prompt B (cause)   {len(p_cause)} chars  -- run only on records "
@@ -668,7 +1042,8 @@ def main() -> int:
             raise SystemExit("no valid records in this batch")
         pick = next((r for r in recs if (r.get("grounding") or {}).get("faults")),
                     recs[0])
-        tag = (f"{pick['trial_id']} {(pick.get('grounding') or {}).get('gesture','')}"
+        tag = (f"{pick.get('trial_id') or pick.get('video') or pick.get('video_id')} "
+               f"{(pick.get('grounding') or {}).get('gesture') or (pick.get('grounding') or {}).get('triplet','')}"
                f" ({'has a recorded fault' if (pick.get('grounding') or {}).get('faults') else 'clean record'})")
         print(f"\n=== PROMPT A (answer) for {tag} ===\n")
         print(build_prompt(p_answer, pick))
@@ -683,7 +1058,47 @@ def main() -> int:
 
     if args.self_test:
         mb = [r for r in recs if "events" in (r.get("grounding") or {})]
-        if mb:
+        ct = [r for r in recs if r.get("dataset") == "CholecT50"]
+        lc = [r for r in recs if (r.get("grounding") or {}).get("locate_kind")]
+        ax = [r for r in recs if r.get("dataset") == "AIxSuture"]
+        if ax:
+            sc = lambda r: r["source_annotation"]["median_scores"]
+            # A D1 with an area named and one below 4 to misdescribe; a D2 whose area
+            # sits at 3, so both wrong-level and wrong-goal variants exist; any D5.
+            d1 = next((r for r in ax if r["template_id"] == "D1" and sc(r)["overall_performance"] == 3
+                       and any(v == 4 for k, v in sc(r).items() if k != "overall_performance")
+                       and any(v in (1, 3) for k, v in sc(r).items() if k != "overall_performance")),
+                      next((r for r in ax if r["template_id"] == "D1"), None))
+            d2 = next((r for r in ax if r["template_id"] == "D2"
+                       and sc(r)[r["template_plan"]["areas"][0]] == 3),
+                      next((r for r in ax if r["template_id"] == "D2"), None))
+            d5 = next((r for r in ax if r["template_id"] == "D5"), None)
+            base = d1 or d2 or d5
+            cases = corrupt_aixsuture(d1, d2, d5)
+            clean = controls_aixsuture(d1, d2, d5)
+        elif lc:
+            step = next((r for r in lc if r["grounding"]["locate_kind"] == "step"), None)
+            other_step = next((r["grounding"]["target"] for r in lc
+                               if r["grounding"]["locate_kind"] == "step"
+                               and step and r["grounding"]["target"]
+                               != step["grounding"]["target"]), None)
+            event = next((r for r in lc if r["grounding"]["locate_kind"] == "event"
+                          and r["grounding"]["events"][0]["event_type"] == "Bleeding"),
+                         None)
+            base = step or event
+            cases = corrupt_locate(step, event, other_step)
+            # Reuses the CholecT50 controls: each record exactly as generated, on
+            # both fields the variants test.
+            clean = controls_cholect50(step, event)
+        elif ct:
+            # A critical record whose target the swap variant can change, and an
+            # other-action record for the instrument variant.
+            crit = next((r for r in ct if r["grounding"]["kind"] == "critical"), None)
+            other = next((r for r in ct if r["grounding"]["kind"] == "other"), None)
+            base = crit or other
+            cases = corrupt_cholect50(crit, other)
+            clean = controls_cholect50(crit, other)
+        elif mb:
             # Seed one fault record and one clean one. The clean case is the point:
             # a judge that waves through an invented complication cannot be trusted
             # on a batch that is three quarters negatives.
@@ -709,8 +1124,9 @@ def main() -> int:
             cases = corrupt(base)
             clean = controls(base)
         label = (base.get("grounding") or {}).get("gesture") or \
-                (base.get("grounding") or {}).get("step_name") or ""
-        print(f"\nself-test on {base['trial_id']} {label}: "
+                (base.get("grounding") or {}).get("step_name") or \
+                (base.get("grounding") or {}).get("triplet") or ""
+        print(f"\nself-test on {base.get('trial_id') or base.get('video') or base.get('video_id')} {label}: "
               f"{len(cases)} broken variants that must be caught, "
               f"{len(clean)} correct ones that must not be.")
         caught = 0
@@ -774,9 +1190,10 @@ def main() -> int:
         for i, r in enumerate(recs, 1):
             s = judge(prompts, r, args, processor, model)
             g = r.get("grounding") or {}
-            row = {"qa_id": r["qa_id"], "trial_id": r["trial_id"],
+            row = {"qa_id": r["qa_id"], "trial_id": r.get("trial_id") or r.get("video") or r.get("video_id"),
                    "gesture": (g.get("gesture") or g.get("step_name")
-                               or g.get("phase_name")),
+                               or g.get("phase_name") or g.get("triplet")
+                               or r.get("template_id")),
                    # "has_fault" means "was something recorded here", and the two
                    # dataset shapes spell that differently. Reading only "faults"
                    # marked every MultiBypass row clean, which would have made the
