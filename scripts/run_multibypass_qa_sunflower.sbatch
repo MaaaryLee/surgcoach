@@ -89,8 +89,9 @@ MAX_NEW_TOKENS="${MAX_NEW_TOKENS:-9000}"
 TEMPERATURE="${TEMPERATURE:-0.7}"
 MAX_RETRIES="${MAX_RETRIES:-3}"
 MB140_ROOT="${MB140_ROOT:-$SHARED/MultiBypass140}"
-# DATASET=cholect50 runs the CholecT50 find-it-in-the-recording questions through the
-# same model, GPU handling and sharding. Only the generator, labels and prompt change.
+# DATASET=cholect50 or cholec80 runs that dataset's find-it-in-the-recording
+# questions through the same model, GPU handling and sharding. Only the generator,
+# labels and prompt change.
 DATASET="${DATASET:-multibypass}"
 case "$DATASET" in
   multibypass)
@@ -102,8 +103,35 @@ case "$DATASET" in
     DATA_ROOT="${CT50_ROOT:-$SHARED/cholet50/CholecT50/labels}"
     MB_PROMPT="${MB_PROMPT:-$WORK_DIR/Prompts_And_Pipeline/system-prompt-cholect50-locate.md}"
     OUT_ROOT="${OUT_ROOT:-$WORK_DIR/outputs/cholect50_qa_${SLURM_JOB_ID:-manual}}" ;;
+  mb140_coaching)
+    GEN=scripts/mb140_coaching_questions.py
+    DATA_ROOT="$MB140_ROOT"
+    MB_PROMPT="${MB_PROMPT:-$WORK_DIR/Prompts_And_Pipeline/system-prompt-multibypass-coaching.md}"
+    OUT_ROOT="${OUT_ROOT:-$WORK_DIR/outputs/mb140_coaching_qa_${SLURM_JOB_ID:-manual}}" ;;
+  rarp_coaching)
+    GEN=scripts/rarp_coaching_questions.py
+    DATA_ROOT="${RARP_ROOT:-$SHARED/SAR-RARP50}"
+    MB_PROMPT="${MB_PROMPT:-$WORK_DIR/Prompts_And_Pipeline/system-prompt-rarp-coaching.md}"
+    OUT_ROOT="${OUT_ROOT:-$WORK_DIR/outputs/rarp_coaching_qa_${SLURM_JOB_ID:-manual}}" ;;
+  cholec80)
+    GEN=scripts/cholec80_questions.py
+    DATA_ROOT="${C80_ROOT:-$SHARED/cholec80}"
+    MB_PROMPT="${MB_PROMPT:-$WORK_DIR/Prompts_And_Pipeline/system-prompt-cholec80-locate.md}"
+    OUT_ROOT="${OUT_ROOT:-$WORK_DIR/outputs/cholec80_qa_${SLURM_JOB_ID:-manual}}" ;;
+  aixsuture_coaching)
+    GEN=scripts/run_aixsuture_coaching_d.py
+    DATA_ROOT="${AIX_ROOT:-$SHARED/AIxSuture}"
+    MB_PROMPT="${MB_PROMPT:-$WORK_DIR/Prompts_And_Pipeline/system-prompt-aixsuture-coaching-d.md}"
+    OUT_ROOT="${OUT_ROOT:-$WORK_DIR/outputs/aixsuture_coaching_qa_${SLURM_JOB_ID:-manual}}" ;;
+  comparison)
+    # Two-video comparison questions over JIGSAWS and AIxSuture (build_comparison_qa.py).
+    # LIMIT is the number of pairs per question type per dataset; 0 means all.
+    GEN=scripts/build_comparison_qa.py
+    DATA_ROOT="$SHARED"
+    MB_PROMPT="${MB_PROMPT:-$WORK_DIR/Prompts_And_Pipeline/system-prompt-comparison.md}"
+    OUT_ROOT="${OUT_ROOT:-$WORK_DIR/outputs/comparison_qa_${SLURM_JOB_ID:-manual}}" ;;
   *)
-    echo "ERROR: DATASET=$DATASET; expected multibypass or cholect50" >&2
+    echo "ERROR: DATASET=$DATASET; expected multibypass, mb140_coaching, rarp_coaching, cholect50, cholec80, aixsuture_coaching or comparison" >&2
     exit 1 ;;
 esac
 
@@ -132,6 +160,10 @@ echo "OUT_ROOT            $OUT_ROOT"
 
 if [ "$DATASET" = cholect50 ] && ! ls "$DATA_ROOT"/VID*.json >/dev/null 2>&1; then
   echo "ERROR: no CholecT50 label files at $DATA_ROOT" >&2
+  exit 1
+fi
+if [ "$DATASET" = cholec80 ] && [ ! -d "$DATA_ROOT/phase_annotations" ]; then
+  echo "ERROR: no Cholec80 phase labels at $DATA_ROOT/phase_annotations" >&2
   exit 1
 fi
 if [ "$DATASET" = multibypass ] && [ ! -d "$MB140_ROOT/IAE" ]; then
@@ -198,7 +230,15 @@ cd "$WORK_DIR"
 # whose majority answer covers most of it is not worth the GPU hours.
 echo
 echo "=== questions ==="
-python3 -u "$GEN" "${ARGS[@]}" --questions-only
+if [ "$DATASET" = aixsuture_coaching ]; then
+  # This generator writes its prompts where the answers will go.
+  python3 -u "$GEN" "${ARGS[@]}" --questions-only --output-dir "$OUT_ROOT"
+elif [ "$DATASET" = comparison ]; then
+  # Also stops the job before the model loads if any pair's video file is missing.
+  python3 -u "$GEN" "${ARGS[@]}" --questions-only --check-paths --output-dir "$OUT_ROOT"
+else
+  python3 -u "$GEN" "${ARGS[@]}" --questions-only
+fi
 
 FREE_MB="${FREE_MB:-2000}"
 
@@ -247,9 +287,17 @@ python3 -u "$GEN" "${ARGS[@]}" \
   --output-dir "$OUT_ROOT"
 
 echo
-if [ "$DATASET" = cholect50 ]; then
+if [ "$DATASET" = aixsuture_coaching ]; then
+  echo "done. answers, rationales and the audit self-test: $OUT_ROOT/review.md"
+  exit 0
+fi
+if [ "$DATASET" = comparison ]; then
+  echo "done. records: $OUT_ROOT/qa_records.jsonl; prompts and rationales: $OUT_ROOT/prompts_dry_run.txt"
+  exit 0
+fi
+if [ "$DATASET" != multibypass ]; then
   echo "done. report and checks:"
-  echo "  python3 scripts/dump_cholect50_qa.py $OUT_ROOT --all --root $DATA_ROOT"
+  echo "  python3 scripts/dump_${DATASET}_qa.py $OUT_ROOT --all --root $DATA_ROOT"
   exit 0
 fi
 echo "done. three things to check first, in this order:"

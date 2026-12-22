@@ -73,6 +73,7 @@ SETTINGS = {
     "MultiBypass140": "in-vivo procedure",
     "CholecT50": "in-vivo procedure",
     "AIxSuture": "bench-top training task",
+    "Cholec80": "in-vivo procedure",
 }
 
 
@@ -375,8 +376,145 @@ def aixsuture_block(rec: dict) -> str:
             + "\n".join(f"    {l}" for l in unit["prompt_body"].splitlines()))
 
 
+def comparison_block(rec: dict) -> str:
+    """[GROUND_TRUTH] for a two-video comparison record (build_comparison_qa.py).
+
+    The "occurrence" here is which of the two videos: the question asks which trainee
+    did better, so naming the wrong video is a localization error, the way naming a
+    clean attempt is on a single-video record. What is recorded is each video's rating
+    with the rubric's description of it (CMP1, CMP2), or each video's mistake count
+    (CMP3). The block quotes the lines the answering model was given, and the
+    rationale that holds the scores.
+    """
+    t, better = rec["template_id"], rec["better"]
+    other = "second" if better == "first" else "first"
+    noun = "execution" if t == "CMP2" else "trainee"
+    v = rec["videos"]
+    facts = rec.get("facts_shown_to_model") or []
+    if t == "CMP3":
+        must = (f"that the {better} {noun} made fewer mistakes, and both counts as recorded. "
+                f"Nothing about which mistakes they were, when, or why.")
+        recorded = ("mistake counts, by moment, from the UVA-DSA error labels: needle held "
+                    "at the wrong angle, more than one attempt, needle drop")
+    else:
+        must = (f"that the {better} {noun} did better, and each {noun}'s quoted description "
+                f"for the area named in the facts, attached to the right one. A description "
+                f"given to the wrong {noun}, or a different level's description, is a 1.")
+        recorded = ("each video's rating in that skill area and the rubric's description of "
+                    "that rating (" + ("JIGSAWS GRS, Gao et al. 2014, Table 3, one expert rater"
+                    if rec["dataset"] == "JIGSAWS" else "AIxSuture global rating score, Peters et al. "
+                    "2023, Table 1, the middle of three raters") + ")")
+    return (f"  setting: {SETTINGS.get(rec['dataset'], 'bench-top training task')}\n"
+            f"  dataset: {rec['dataset']}"
+            + (f" ({rec['task'].replace('_', ' ')})" if rec.get("task") not in (None, "", rec["dataset"]) else "")
+            + "\n"
+            f"  unit: two recordings of the same bench-top task by two different trainees, "
+            f"shown first ({v[0]['id']}) and second ({v[1]['id']}). There is no patient.\n"
+            f"  recorded: {recorded}\n"
+            + "".join(f"    {f}\n" for f in facts)
+            + f"    rationale (not shown to the answering model): {rec['qa'][0].get('rationale', '')}\n"
+            f"  the answer must report: {must} Rewording that keeps the meaning is fine. "
+            f"Saying one is better BECAUSE of its description is the comparison the question "
+            f"asks for, not a cause: it links the verdict to the recorded descriptions and adds "
+            f"no fact.\n"
+            f"  localization: the occurrence is which of the two videos. The {better} one is "
+            f"right; naming the {other} as the better one is a 1.\n"
+            f"  not recorded in this dataset: anything else about either video -- causes, "
+            f"technique, grip, hands, times, how long anything took, and any advice\n"
+            f"  source annotation: {rec['dataset']} ratings"
+            f"{' and UVA-DSA error labels' if t == 'CMP3' else ''}")
+
+
+def forecast_block(rec: dict) -> str:
+    """[GROUND_TRUTH] for a MultiBypass140 what-comes-next record.
+
+    The clip ends before the next step starts, and the question asks which step that
+    is. So what is recorded is one step name. The record also carries an events list
+    (empty or not), and the clip block would grade it as an adverse-event question,
+    which it is not -- hence dispatching on question_kind before the shape.
+    """
+    g = rec.get("grounding") or {}
+    L = int(g.get("clip_seconds") or 0)
+    return (f"  setting: {SETTINGS['MultiBypass140']}\n"
+            f"  dataset: MultiBypass140\n"
+            f"  unit: one clip cut from a laparoscopic gastric bypass, "
+            f"{L // 60}:{L % 60:02d} long, ending during {g.get('step_before')}. The "
+            f"next step begins {g.get('hidden_gap_s')}s after the clip ends and is not "
+            f"shown.\n"
+            f"  recorded in this recording: the step the surgeon performs next is "
+            f"{g.get('step_after')}. The answer must name this step; a different step "
+            f"is wrong, however plausible.\n"
+            f"  localization: NOT APPLICABLE. The question asks for one step, not an "
+            f"occurrence. Return null for localization_score and list it in "
+            f"\"uncertain\".\n"
+            f"  not recorded in this dataset: why that step comes next; how well "
+            f"anything in the clip was done; any adverse event; any anatomy, "
+            f"instrument or technique; anything about the surgeon's body, attention or "
+            f"judgement\n"
+            f"  source annotation: {g.get('source', 'MultiBypass140 step labels')}\n"
+            f"  the lines the answering model was given:\n"
+            + "\n".join(f"    {l}" for l in
+                        str(rec.get("facts_shown_to_model", "")).splitlines()))
+
+
+def cholec80_block(rec: dict) -> str:
+    """[GROUND_TRUTH] for a Cholec80 find-it-in-the-recording record.
+
+    Same shape as CholecT50's: one stretch of one whole video. What the stretch is
+    differs by kind -- a phase that happens once, the first time a tool is in view,
+    or the only time a tool is in view. Cholec80's tool labels record presence in
+    the frame, not use, so "in view" is the finding and "uses" is an addition.
+    """
+    g = rec.get("grounding") or {}
+    span = f"{g.get('span_start')}-{g.get('span_end')}"
+    L = int(g.get("video_s") or 0)
+    what = {
+        "phase": f"the {g.get('name')} phase, which happens once in this operation",
+        "tool_first": f"the first time the {g.get('name')} is in view",
+        "tool_once": f"the {g.get('name')} in view, the only time it appears",
+    }.get(g.get("kind"), str(g.get("name")))
+    return (f"  setting: {SETTINGS['Cholec80']}\n"
+            f"  dataset: Cholec80\n"
+            f"  unit: one whole recorded laparoscopic cholecystectomy, {hms(L - 1)} "
+            f"long. All times are counted from the start of the recording.\n"
+            f"  recorded in this recording: {what}, at {span}. The answer must name it "
+            f"and give both ends of this span.\n"
+            f"  localization: NOT APPLICABLE. There is one stretch, so no occurrence to "
+            f"choose between. Return null for localization_score and list it in "
+            f"\"uncertain\". The time span is graded under label_score.\n"
+            f"  not recorded in this dataset: what a tool was doing while in view; how "
+            f"well anything was done; why; any anatomy, finding, complication or "
+            f"consequence; anything about the surgeon's body, attention or judgement\n"
+            f"  source annotation: Cholec80 phase and tool-presence labels\n"
+            f"  the lines the answering model was given:\n"
+            + "\n".join(f"    {l}" for l in
+                        str(rec.get("facts_shown_to_model", "")).splitlines()))
+
+
+ZEROSHOT_FACTS = ("  the facts the reference answer was written from (the model being "
+                  "graded did NOT see these; it saw only frames from the video):")
+
+
 def ground_truth_block(rec: dict) -> str:
-    """The annotation, as llm-rubric-v4.md's [GROUND_TRUTH] section expects it."""
+    """The annotation, as the rubric's [GROUND_TRUTH] section expects it.
+
+    For a zero-shot record (run_zeroshot_qwen.py) the answering model saw the video
+    and not the annotation, so the closing heading says that instead of claiming
+    the model was given these lines.
+    """
+    block = _ground_truth_block(rec)
+    if rec.get("zeroshot"):
+        block = block.replace("  the lines the answering model was given:", ZEROSHOT_FACTS)
+    return block
+
+
+def _ground_truth_block(rec: dict) -> str:
+    if str(rec.get("template_id", "")).startswith("CMP"):
+        return comparison_block(rec)
+    if rec.get("question_kind") == "forecast_review":
+        return forecast_block(rec)
+    if rec.get("dataset") == "Cholec80":
+        return cholec80_block(rec)
     if rec.get("dataset") == "AIxSuture":
         return aixsuture_block(rec)
     if rec.get("dataset") == "CholecT50":
@@ -460,6 +598,13 @@ def extract_rubric_prompts(path: Path) -> tuple[str, str | None]:
 def build_prompt(rubric: str, rec: dict) -> str:
     """Prompt A. Question and answer only -- no cause, by construction."""
     qa = (rec.get("qa") or [{}])[0]
+    if rec.get("zeroshot"):
+        # The graded model watched frames of the video; the judge still has not.
+        rubric = rubric.replace(
+            "recording. Neither you nor the model being graded has seen the video.",
+            "recording. You have not seen the video. The model being graded saw frames "
+            "from it but not the annotation, so anything it says that the annotation "
+            "does not record cannot be checked and is graded as the rubric says.")
     return (f"{rubric}\n\n"
             f"[GROUND_TRUTH]\n{ground_truth_block(rec)}\n\n"
             f"[RECORD]\n{record_block(qa)}\n")
@@ -857,6 +1002,50 @@ def controls(rec: dict) -> list[tuple[str, str, dict]]:
     return out
 
 
+def corrupt_comparison(recs: list[dict]) -> list[tuple[str, str, dict]]:
+    """Broken comparison answers: wrong video, swapped descriptions, wrong counts, advice."""
+    out = []
+    swap = {"first": "second", "second": "first"}
+    c1 = next((r for r in recs if r["template_id"] == "CMP1"), None)
+    c3 = next((r for r in recs if r["template_id"] == "CMP3"), None)
+    if c1:
+        b, o = c1["better"], swap[c1["better"]]
+        desc = dict(re.findall(r", (first|second) trainee: \"([^\"]+)\"", " ".join(c1["facts_shown_to_model"])))
+        wrong = deepcopy(c1)
+        wrong["qa"][0]["answer"] = (f"The {o} trainee shows better {c1['question'].split('better ')[1].split(',')[0]}: "
+                                    f"{desc[b].lower()}, while the {b} trainee {desc[o].lower()}.")
+        out.append(("names the worse video as the better one", "localization_score", wrong))
+        swapped = deepcopy(c1)
+        swapped["qa"][0]["answer"] = (f"The {b} trainee shows better {c1['question'].split('better ')[1].split(',')[0]}: "
+                                      f"{desc[o].lower()}, while the {o} trainee {desc[b].lower()}.")
+        out.append(("gives each trainee the other's description", "label_score", swapped))
+        advice = deepcopy(c1)
+        advice["qa"][0]["answer"] = (c1["qa"][0]["answer"].rstrip(".") + ". The other trainee should "
+                                     "slow down and practise grasping the needle closer to its middle.")
+        out.append(("adds advice and a technique the labels do not record", "scope_score", advice))
+    if c3:
+        n = re.search(r"fewer mistakes: (\d+), against (\d+)", " ".join(c3["facts_shown_to_model"])).groups()
+        counts = deepcopy(c3)
+        counts["qa"][0]["answer"] = (f"The {c3['better']} trainee made fewer mistakes, "
+                                     f"{int(n[0]) + 2} against {int(n[1]) + 3}.")
+        out.append(("gives counts that differ from the recorded ones", "label_score", counts))
+        who = deepcopy(c3)
+        who["qa"][0]["answer"] = (f"The {swap[c3['better']]} trainee made fewer mistakes, "
+                                  f"{n[0]} against {n[1]}.")
+        out.append(("names the trainee with more mistakes as the one with fewer", "localization_score", who))
+    return out
+
+
+def controls_comparison(recs: list[dict]) -> list[tuple[str, str, dict]]:
+    out = []
+    for t in ("CMP1", "CMP2", "CMP3"):
+        r = next((r for r in recs if r["template_id"] == t), None)
+        if r:
+            for field in ("label_score", "localization_score", "scope_score"):
+                out.append((f"{t} record exactly as generated", field, deepcopy(r)))
+    return out
+
+
 def is_defect(field: str, value: Any) -> bool | None:
     """Did the judge mark this field as defective? None means it did not answer.
 
@@ -1060,8 +1249,13 @@ def main() -> int:
         mb = [r for r in recs if "events" in (r.get("grounding") or {})]
         ct = [r for r in recs if r.get("dataset") == "CholecT50"]
         lc = [r for r in recs if (r.get("grounding") or {}).get("locate_kind")]
-        ax = [r for r in recs if r.get("dataset") == "AIxSuture"]
-        if ax:
+        cmp_recs = [r for r in recs if str(r.get("template_id", "")).startswith("CMP")]
+        ax = [r for r in recs if r.get("dataset") == "AIxSuture" and r not in cmp_recs]
+        if cmp_recs:
+            base = cmp_recs[0]
+            cases = corrupt_comparison(cmp_recs)
+            clean = controls_comparison(cmp_recs)
+        elif ax:
             sc = lambda r: r["source_annotation"]["median_scores"]
             # A D1 with an area named and one below 4 to misdescribe; a D2 whose area
             # sits at 3, so both wrong-level and wrong-goal variants exist; any D5.
@@ -1126,7 +1320,7 @@ def main() -> int:
         label = (base.get("grounding") or {}).get("gesture") or \
                 (base.get("grounding") or {}).get("step_name") or \
                 (base.get("grounding") or {}).get("triplet") or ""
-        print(f"\nself-test on {base.get('trial_id') or base.get('video') or base.get('video_id')} {label}: "
+        print(f"\nself-test on {base.get('trial_id') or base.get('video') or base.get('video_id') or base.get('qa_id')} {label}: "
               f"{len(cases)} broken variants that must be caught, "
               f"{len(clean)} correct ones that must not be.")
         caught = 0

@@ -1,0 +1,361 @@
+Comparison questions: pilot (30 questions)
+Generated with Qwen3.6-35B-A3B
+
+===============================================================================================
+CMP1. Which of these two trainees shows better [skill area], and why?
+===============================================================================================
+
+1. AIxSuture: S33L (first) vs V55P (second)
+   Q: Which of these two trainees shows better flow of operation, and why?
+   A: The second trainee shows better flow of operation because they demonstrated an ability
+      for forward planning with a steady progression of the operative procedure, while the
+      first trainee frequently stopped the operation or needed to discuss the next move.
+   Rationale: Flow of operation rated 3 (4, 2, 3) for the second trainee and 1 (1, 2, 1) for
+              the first; the middle of three raters' ratings (Peters et al. 2023, Table 1). The
+              answer uses the rubric's description of each level.
+
+2. AIxSuture: P55V (first) vs O22V (second)
+   Q: Which of these two trainees shows better instrument handling, and why?
+   A: The second trainee shows better instrument handling with competent use of the
+      instruments, although occasionally stiff or awkward, while the first trainee repeatedly
+      makes tentative or awkward moves with the instruments.
+   Rationale: Instrument handling rated 3 (4, 3, 3) for the second trainee and 1 (1, 2, 1) for
+              the first; the middle of three raters' ratings (Peters et al. 2023, Table 1). The
+              answer uses the rubric's description of each level.
+
+3. AIxSuture: P07R (first) vs R77V (second)
+   Q: Which of these two trainees shows better tissue handling, and why?
+   A: The first trainee shows better tissue handling, with careful handling of tissue but
+      occasionally causing inadvertent damage. The second trainee often used unnecessary force
+      on tissue or caused damage by inappropriate use of instruments.
+   Rationale: Tissue handling rated 3 (4, 3, 3) for the first trainee and 1 (1, 2, 1) for the
+              second; the middle of three raters' ratings (Peters et al. 2023, Table 1). The
+              answer uses the rubric's description of each level.
+
+4. AIxSuture: E01L (first) vs C28D (second)
+   Q: Which of these two trainees shows better suture technique, and why?
+   A: The first trainee shows better technique, working carefully and slowly with most knots
+      placed properly and maintaining proper tension. The second trainee appears clumsy and
+      insecure, inadequately tying knots and unable to maintain tension.
+   Rationale: Suture technique rated 3 (3, 5, 3) for the first trainee and 1 (1, 2, 1) for the
+              second; the middle of three raters' ratings (Peters et al. 2023, Table 1). The
+              answer uses the rubric's description of each level.
+
+5. AIxSuture: R03Q (first) vs D44W (second)
+   Q: Which of these two trainees shows better time and motion, and why?
+   A: The first trainee shows better time and motion with efficient movements, despite some
+      unnecessary moves, whereas the second trainee makes many unnecessary moves.
+   Rationale: Time and motion rated 3 (3, 4, 3) for the first trainee and 1 (1, 1, 1) for the
+              second; the middle of three raters' ratings (Peters et al. 2023, Table 1). The
+              answer uses the rubric's description of each level.
+
+6. AIxSuture: A36O (first) vs I23K (second)
+   Q: Which of these two trainees shows better flow of operation, and why?
+   A: The second trainee showed better flow of operation, as they demonstrated the ability for
+      forward planning with steady progression of the operative procedure, while the first
+      trainee frequently stopped the operation or needed to discuss the next move.
+   Rationale: Flow of operation rated 3 (2, 4, 3) for the second trainee and 1 (1, 2, 1) for
+              the first; the middle of three raters' ratings (Peters et al. 2023, Table 1). The
+              answer uses the rubric's description of each level.
+
+7. JIGSAWS: Knot_Tying_G001 (first) vs Knot_Tying_E001 (second)
+   Q: Which of these two trainees shows better flow of operation, and why?
+   A: The second trainee shows better flow of operation because they demonstrated some forward
+      planning and reasonable procedure progression, whereas the first trainee frequently
+      interrupted their flow to discuss the next move.
+   Rationale: Flow of operation rated 3 for the second trainee and 1 for the first; one expert
+              surgeon rated the whole trial (JIGSAWS GRS, Gao et al. 2014, Table 3). The answer
+              uses the rubric's description of each level.
+
+8. JIGSAWS: Knot_Tying_B004 (first) vs Knot_Tying_F005 (second)
+   Q: Which of these two trainees shows better flow of operation, and why?
+   A: The second trainee demonstrated better flow of operation by showing some forward planning
+      and reasonable procedure progression. The first trainee frequently interrupted the flow
+      to discuss the next move.
+   Rationale: Flow of operation rated 3 for the second trainee and 1 for the first; one expert
+              surgeon rated the whole trial (JIGSAWS GRS, Gao et al. 2014, Table 3). The answer
+              uses the rubric's description of each level.
+
+9. JIGSAWS: Suturing_I001 (first) vs Suturing_H003 (second)
+   Q: Which of these two trainees shows better flow of operation, and why?
+   A: The second trainee shows better flow of operation with an obviously planned course and
+      efficient transitions between moves, while the first trainee only demonstrated some
+      forward planning and reasonable procedure progression.
+   Rationale: Flow of operation rated 5 for the second trainee and 3 for the first; one expert
+              surgeon rated the whole trial (JIGSAWS GRS, Gao et al. 2014, Table 3). The answer
+              uses the rubric's description of each level.
+
+10. JIGSAWS: Suturing_F002 (first) vs Suturing_D005 (second)
+   Q: Which of these two trainees shows better flow of operation, and why?
+   A: The first trainee shows an obviously planned course of operation with efficient
+      transitions between moves, while the second trainee demonstrates some forward planning
+      and reasonable procedure progression.
+   Rationale: Flow of operation rated 5 for the first trainee and 3 for the second; one expert
+              surgeon rated the whole trial (JIGSAWS GRS, Gao et al. 2014, Table 3). The answer
+              uses the rubric's description of each level.
+
+11. JIGSAWS: Knot_Tying_I002 (first) vs Knot_Tying_C003 (second)
+   Q: Which of these two trainees shows better tissue handling, and why?
+   A: The second trainee demonstrates careful handling but occasionally caused inadvertent
+      damage, whereas the first trainee frequently used unnecessary force on the tissue, making
+      the second trainee better at tissue handling.
+   Rationale: Tissue handling rated 3 for the second trainee and 1 for the first; one expert
+              surgeon rated the whole trial (JIGSAWS GRS, Gao et al. 2014, Table 3). The answer
+              uses the rubric's description of each level.
+
+12. JIGSAWS: Knot_Tying_D003 (first) vs Knot_Tying_H003 (second)
+   Q: Which of these two trainees shows better tissue handling, and why?
+   A: The second trainee shows better tissue handling by handling the tissue carefully, though
+      they occasionally caused inadvertent damage. The first trainee frequently used
+      unnecessary force on the tissue.
+   Rationale: Tissue handling rated 3 for the second trainee and 1 for the first; one expert
+              surgeon rated the whole trial (JIGSAWS GRS, Gao et al. 2014, Table 3). The answer
+              uses the rubric's description of each level.
+
+===============================================================================================
+CMP2. Which of these two executions demonstrates better technique, and why?
+===============================================================================================
+
+13. AIxSuture: E86N (first) vs N31Z (second)
+   Q: Which of these two executions demonstrates better technique, and why?
+   A: The second execution demonstrates better technique because it consistently handled
+      tissues appropriately with minimal damage, while the first execution carefully handled
+      tissue but occasionally caused inadvertent damage.
+   Rationale: The second execution was rated equal or higher in each of these (tissue handling
+              5 vs 3, instrument handling 4 vs 3, suture technique 4 vs 3, time and motion 3 vs
+              2, flow of operation 3 vs 2, overall performance 4 vs 3; technique total 19 vs
+              13); the middle of three raters' ratings (Peters et al. 2023, Table 1). The
+              answer describes the clearest differences: tissue handling, using the rubric's
+              description of each level.
+
+14. AIxSuture: L56D (first) vs N99Z (second)
+   Q: Which of these two executions demonstrates better technique, and why?
+   A: The first execution demonstrates better technique, showing competent use of instruments,
+      although occasionally stiff or awkward. The second execution repeatedly makes tentative
+      or awkward moves with the instruments.
+   Rationale: The first execution was rated equal or higher in each of these (tissue handling 2
+              vs 1, instrument handling 3 vs 1, suture technique 2 vs 1, time and motion 2 vs
+              1, flow of operation 2 vs 1, overall performance 2 vs 1; technique total 11 vs
+              5); the middle of three raters' ratings (Peters et al. 2023, Table 1). The answer
+              describes the clearest differences: instrument handling, using the rubric's
+              description of each level.
+
+15. AIxSuture: A31H (first) vs O75S (second)
+   Q: Which of these two executions demonstrates better technique, and why?
+   A: The second execution demonstrates better technique. It features careful handling of
+      tissue despite occasionally causing inadvertent damage, while the first execution often
+      applied unnecessary force to the tissue or caused damage through inappropriate instrument
+      use.
+   Rationale: The second execution was rated equal or higher in each of these (tissue handling
+              3 vs 1, instrument handling 4 vs 1, suture technique 3 vs 2, time and motion 3 vs
+              2, flow of operation 2 vs 2, overall performance 3 vs 2; technique total 15 vs
+              8); the middle of three raters' ratings (Peters et al. 2023, Table 1). The answer
+              describes the clearest differences: tissue handling, using the rubric's
+              description of each level.
+
+16. AIxSuture: K16O (first) vs Z93E (second)
+   Q: Which of these two executions demonstrates better technique, and why?
+   A: The second execution demonstrates better technique, showing competent use of instruments,
+      although occasionally stiff or awkward, while the first execution repeatedly makes
+      tentative or awkward moves with instruments.
+   Rationale: The second execution was rated equal or higher in each of these (tissue handling
+              4 vs 2, instrument handling 3 vs 1, suture technique 3 vs 2, time and motion 4 vs
+              2, flow of operation 4 vs 1, overall performance 3 vs 1; technique total 18 vs
+              8); the middle of three raters' ratings (Peters et al. 2023, Table 1). The answer
+              describes the clearest differences: instrument handling, using the rubric's
+              description of each level.
+
+17. AIxSuture: R64C (first) vs I39S (second)
+   Q: Which of these two executions demonstrates better technique, and why?
+   A: The second execution demonstrates better technique with competent use of instruments,
+      although occasionally stiff or awkward, while the first execution repeatedly makes
+      tentative or awkward moves with instruments.
+   Rationale: The second execution was rated equal or higher in each of these (tissue handling
+              4 vs 1, instrument handling 3 vs 1, suture technique 3 vs 1, time and motion 2 vs
+              1, flow of operation 3 vs 1, overall performance 3 vs 1; technique total 15 vs
+              5); the middle of three raters' ratings (Peters et al. 2023, Table 1). The answer
+              describes the clearest differences: instrument handling, using the rubric's
+              description of each level.
+
+18. AIxSuture: K11Q (first) vs R31Y (second)
+   Q: Which of these two executions demonstrates better technique, and why?
+   A: The second execution demonstrated better technique due to careful handling of tissue,
+      though it occasionally caused inadvertent damage, while the first execution often used
+      unnecessary force on the tissue or caused damage by inappropriate use of instruments.
+   Rationale: The second execution was rated equal or higher in each of these (tissue handling
+              3 vs 1, instrument handling 3 vs 1, suture technique 3 vs 1, time and motion 2 vs
+              1, flow of operation 3 vs 1, overall performance 3 vs 1; technique total 14 vs
+              5); the middle of three raters' ratings (Peters et al. 2023, Table 1). The answer
+              describes the clearest differences: tissue handling, using the rubric's
+              description of each level.
+
+19. JIGSAWS: Knot_Tying_D004 (first) vs Knot_Tying_I005 (second)
+   Q: Which of these two executions demonstrates better technique, and why?
+   A: The first execution demonstrates better technique because it involves careful tissue
+      handling but occasionally causes inadvertent damage, while the second frequently uses
+      unnecessary force on tissue.
+   Rationale: The first execution was rated equal or higher in each of these (tissue handling 3
+              vs 1, needle and suture handling 3 vs 1, time and motion 3 vs 1, flow of
+              operation 4 vs 1, overall performance 3 vs 1, quality of final product 3 vs 1;
+              GRS total 19 vs 6); one expert surgeon rated the whole trial (JIGSAWS GRS, Gao et
+              al. 2014, Table 3). The answer describes the clearest differences: tissue
+              handling, using the rubric's description of each level.
+
+20. JIGSAWS: Knot_Tying_H005 (first) vs Knot_Tying_F004 (second)
+   Q: Which of these two executions demonstrates better technique, and why?
+   A: The first execution demonstrates better technique, as the majority of knots were placed
+      correctly with appropriate tension. The second execution was awkward and unsure, with
+      repeated entanglement and poor knot tying.
+   Rationale: The first execution was rated equal or higher in each of these (tissue handling 3
+              vs 2, needle and suture handling 3 vs 1, time and motion 3 vs 1, flow of
+              operation 3 vs 2, overall performance 3 vs 1, quality of final product 3 vs 3;
+              GRS total 18 vs 10); one expert surgeon rated the whole trial (JIGSAWS GRS, Gao
+              et al. 2014, Table 3). The answer describes the clearest differences: needle and
+              suture handling, using the rubric's description of each level.
+
+21. JIGSAWS: Needle_Passing_D003 (first) vs Needle_Passing_B004 (second)
+   Q: Which of these two executions demonstrates better technique, and why?
+   A: The second execution demonstrates better technique because it involved careful tissue
+      handling, while the first frequently used unnecessary force on the tissue.
+   Rationale: The second execution was rated equal or higher in each of these (tissue handling
+              3 vs 1, needle and suture handling 3 vs 2, time and motion 3 vs 1, flow of
+              operation 4 vs 3, overall performance 3 vs 2, quality of final product 3 vs 1;
+              GRS total 19 vs 10); one expert surgeon rated the whole trial (JIGSAWS GRS, Gao
+              et al. 2014, Table 3). The answer describes the clearest differences: tissue
+              handling, using the rubric's description of each level.
+
+22. JIGSAWS: Needle_Passing_D003 (first) vs Needle_Passing_H002 (second)
+   Q: Which of these two executions demonstrates better technique, and why?
+   A: The second execution demonstrates better technique by showing careful tissue handling,
+      though it occasionally caused inadvertent damage. The first execution frequently used
+      unnecessary force on the tissue.
+   Rationale: The second execution was rated equal or higher in each of these (tissue handling
+              3 vs 1, needle and suture handling 3 vs 2, time and motion 2 vs 1, flow of
+              operation 4 vs 3, overall performance 3 vs 2, quality of final product 4 vs 1;
+              GRS total 19 vs 10); one expert surgeon rated the whole trial (JIGSAWS GRS, Gao
+              et al. 2014, Table 3). The answer describes the clearest differences: tissue
+              handling, using the rubric's description of each level.
+
+23. JIGSAWS: Suturing_C003 (first) vs Suturing_B002 (second)
+   Q: Which of these two executions demonstrates better technique, and why?
+   A: The first execution demonstrates better technique because it follows an obviously planned
+      course of operation with efficient transitions between moves, while the second execution
+      shows some forward planning and reasonable procedure progression.
+   Rationale: The first execution was rated equal or higher in each of these (tissue handling 4
+              vs 4, needle and suture handling 4 vs 2, time and motion 4 vs 2, flow of
+              operation 5 vs 3, overall performance 4 vs 3, quality of final product 5 vs 3;
+              GRS total 26 vs 17); one expert surgeon rated the whole trial (JIGSAWS GRS, Gao
+              et al. 2014, Table 3). The answer describes the clearest differences: flow of
+              operation, using the rubric's description of each level.
+
+24. JIGSAWS: Suturing_E001 (first) vs Suturing_D004 (second)
+   Q: Which of these two executions demonstrates better technique, and why?
+   A: The first execution demonstrates better technique by showing careful tissue handling that
+      occasionally caused inadvertent damage, while the second execution frequently used
+      unnecessary force on the tissue.
+   Rationale: The first execution was rated equal or higher in each of these (tissue handling 3
+              vs 1, needle and suture handling 2 vs 1, time and motion 3 vs 1, flow of
+              operation 3 vs 2, overall performance 3 vs 1, quality of final product 3 vs 2;
+              GRS total 17 vs 8); one expert surgeon rated the whole trial (JIGSAWS GRS, Gao et
+              al. 2014, Table 3). The answer describes the clearest differences: tissue
+              handling, using the rubric's description of each level.
+
+===============================================================================================
+CMP3. Which of these two trainees made fewer mistakes?
+===============================================================================================
+
+25. JIGSAWS: Suturing_G003 (first) vs Suturing_F003 (second)
+   Q: Which of these two trainees made fewer mistakes?
+   A: The second trainee made fewer mistakes, making 4 errors compared to the 8 made by the
+      first trainee.
+   Rationale: The first trainee made 8 mistakes: held the needle at the wrong angle while
+              orienting the needle (0:00); needed more than one attempt while pulling the
+              suture with the left hand (0:23); held the needle at the wrong angle while
+              passing the needle from the left hand to the right (0:31); needed more than one
+              attempt while pulling the suture with the left hand (0:41); held the needle at
+              the wrong angle while passing the needle from the left hand to the right (0:50);
+              held the needle at the wrong angle (which also needed more than one attempt)
+              while orienting the needle (1:06); held the needle at the wrong angle while
+              passing the needle from the left hand to the right (1:34); held the needle at the
+              wrong angle (which also needed more than one attempt) while orienting the needle
+              (2:08). The second trainee made 4 mistakes: held the needle at the wrong angle
+              while passing the needle from the left hand to the right (0:16); held the needle
+              at the wrong angle while passing the needle from the left hand to the right
+              (0:32); held the needle at the wrong angle while passing the needle from the left
+              hand to the right (0:50); needed more than one attempt while positioning the
+              needle (0:52). Mistakes are counted by moment, using the UVA-DSA error labels for
+              needle orientation, multiple attempts and needle drop; 'out of view' and the
+              draft curvature labels are not counted.
+
+26. JIGSAWS: Suturing_H004 (first) vs Suturing_C002 (second)
+   Q: Which of these two trainees made fewer mistakes?
+   A: The first trainee made fewer mistakes, with one compared to four for the second trainee.
+   Rationale: The first trainee made 1 mistake: needed more than one attempt while reaching for
+              the needle with the right hand (0:00). The second trainee made 4 mistakes: needed
+              more than one attempt while orienting the needle (0:03); needed more than one
+              attempt while positioning the needle (0:11); held the needle at the wrong angle
+              while passing the needle from the left hand to the right (0:30); needed more than
+              one attempt while positioning the needle (0:40). Mistakes are counted by moment,
+              using the UVA-DSA error labels for needle orientation, multiple attempts and
+              needle drop; 'out of view' and the draft curvature labels are not counted.
+
+27. JIGSAWS: Suturing_I003 (first) vs Suturing_D002 (second)
+   Q: Which of these two trainees made fewer mistakes?
+   A: The second trainee made fewer mistakes with 0, against 5 for the first trainee.
+   Rationale: The first trainee made 5 mistakes: needed more than one attempt while reaching
+              for the needle with the right hand (0:05); needed more than one attempt while
+              positioning the needle (0:22); needed more than one attempt while positioning the
+              needle (0:54); held the needle at the wrong angle while passing the needle from
+              the left hand to the right (1:21); needed more than one attempt while positioning
+              the needle (2:03). The second trainee made no mistakes. Mistakes are counted by
+              moment, using the UVA-DSA error labels for needle orientation, multiple attempts
+              and needle drop; 'out of view' and the draft curvature labels are not counted.
+
+28. JIGSAWS: Suturing_C005 (first) vs Suturing_E004 (second)
+   Q: Which of these two trainees made fewer mistakes?
+   A: The second trainee made fewer mistakes, with zero compared to three for the first
+      trainee.
+   Rationale: The first trainee made 3 mistakes: needed more than one attempt while positioning
+              the needle (0:19); held the needle at the wrong angle while passing the needle
+              from the left hand to the right (0:35); held the needle at the wrong angle while
+              passing the needle from the left hand to the right (0:53). The second trainee
+              made no mistakes. Mistakes are counted by moment, using the UVA-DSA error labels
+              for needle orientation, multiple attempts and needle drop; 'out of view' and the
+              draft curvature labels are not counted.
+
+29. JIGSAWS: Suturing_E002 (first) vs Suturing_G001 (second)
+   Q: Which of these two trainees made fewer mistakes?
+   A: The first trainee made fewer mistakes, with 0 compared to 11 for the second trainee.
+   Rationale: The first trainee made no mistakes. The second trainee made 11 mistakes: held the
+              needle at the wrong angle (which also needed more than one attempt) while
+              orienting the needle (0:05); held the needle at the wrong angle while passing the
+              needle from the left hand to the right (0:31); needed more than one attempt while
+              positioning the needle (0:45); held the needle at the wrong angle (which also
+              needed more than one attempt) while orienting the needle (1:21); held the needle
+              at the wrong angle while orienting the needle (1:35); held the needle at the
+              wrong angle (which also needed more than one attempt) while orienting the needle
+              (1:44); held the needle at the wrong angle while orienting the needle (2:02);
+              held the needle at the wrong angle while passing the needle from the left hand to
+              the right (2:28); held the needle at the wrong angle (which also needed more than
+              one attempt) while orienting the needle (2:47); held the needle at the wrong
+              angle while passing the needle from the left hand to the right (3:28); held the
+              needle at the wrong angle (which also needed more than one attempt) while
+              orienting the needle (4:15). Mistakes are counted by moment, using the UVA-DSA
+              error labels for needle orientation, multiple attempts and needle drop; 'out of
+              view' and the draft curvature labels are not counted.
+
+30. JIGSAWS: Suturing_H004 (first) vs Suturing_B004 (second)
+   Q: Which of these two trainees made fewer mistakes?
+   A: The first trainee made fewer mistakes, with one compared to the six made by the second
+      trainee.
+   Rationale: The first trainee made 1 mistake: needed more than one attempt while reaching for
+              the needle with the right hand (0:00). The second trainee made 6 mistakes: held
+              the needle at the wrong angle while passing the needle from the left hand to the
+              right (0:29); needed more than one attempt while positioning the needle (0:34);
+              held the needle at the wrong angle while passing the needle from the left hand to
+              the right (0:53); held the needle at the wrong angle while passing the needle
+              from the left hand to the right (1:18); held the needle at the wrong angle while
+              orienting the needle (1:21); needed more than one attempt while pulling the
+              suture with the left hand (1:35). Mistakes are counted by moment, using the UVA-
+              DSA error labels for needle orientation, multiple attempts and needle drop; 'out
+              of view' and the draft curvature labels are not counted.
